@@ -110,10 +110,17 @@ def _sql(horizon: int, require_lag1: bool) -> str:
         FROM d JOIN (SELECT DISTINCT year(issue_date) AS yr FROM issues) y ON d.yr < y.yr
         GROUP BY ALL
     ),
+    dense AS (  -- every doy 1..366 per (station, year): gaps count as 0 values
+        SELECT k.station_id, k.yr, g.range AS doy,
+            coalesce(c.s, 0) AS s, coalesce(c.n, 0) AS n
+        FROM (SELECT DISTINCT station_id, yr FROM cum) k
+        CROSS JOIN range(1, 367) g
+        LEFT JOIN cum c ON c.station_id = k.station_id AND c.yr = k.yr AND c.doy = g.range
+    ),
     padded AS (
-        SELECT * FROM cum
-        UNION ALL SELECT station_id, yr, doy + 366, s, n FROM cum WHERE doy <= {w}
-        UNION ALL SELECT station_id, yr, doy - 366, s, n FROM cum WHERE doy > 366 - {w}
+        SELECT * FROM dense
+        UNION ALL SELECT station_id, yr, doy + 366, s, n FROM dense WHERE doy <= {w}
+        UNION ALL SELECT station_id, yr, doy - 366, s, n FROM dense WHERE doy > 366 - {w}
     ),
     clim AS (
         SELECT * FROM (
@@ -180,13 +187,26 @@ def build(
     return _finish(df, categories(con))
 
 
+def _mean7(df: pd.DataFrame) -> pd.Series:
+    return df[[f"lag{k}" for k in LAGS]].mean(axis=1)
+
+
+def mask_lags(df: pd.DataFrame, k: int) -> pd.DataFrame:
+    """Copy of ``df`` with ``lag1..lagk`` unknown (not yet published) and ``mean7``
+    recomputed from the remaining lags."""
+    out = df.copy()
+    out[[f"lag{i}" for i in range(1, k + 1)]] = np.nan
+    out["mean7"] = _mean7(out)
+    return out
+
+
 def _finish(df: pd.DataFrame, cats: dict[str, list[str]]) -> pd.DataFrame:
     for col in ("issue_date", "target_date"):
         df[col] = pd.to_datetime(df[col])
     lags = [f"lag{k}" for k in LAGS]
     numeric = [*lags, "y", "clim", *WEATHER, *(f"{w}_prev" for w in WEATHER)]
     df[numeric] = df[numeric].astype("float64")
-    df["mean7"] = df[lags].mean(axis=1)
+    df["mean7"] = _mean7(df)
     target = df["target_date"].dt
     angle = 2 * np.pi * target.dayofyear.to_numpy() / 365.25
     df["doy_sin"] = np.sin(angle)

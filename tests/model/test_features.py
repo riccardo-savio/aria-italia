@@ -168,3 +168,33 @@ def test_is_holiday():
     )  # Easter Sunday is a weekend day, not listed
     assert not is_holiday(date(2024, 1, 13))  # plain Saturday
     assert not is_holiday(date(2024, 3, 12))
+
+
+def test_climatology_window_covers_missing_target_doy(db):
+    _station(db)
+    values = {d: 10.0 for d in _days(date(2021, 1, 1), date(2021, 12, 31))}
+    del values[date(2021, 6, 10)]
+    values |= {d: 1.0 for d in _days(date(2022, 1, 1), date(2022, 12, 31))}
+    _measure(db, values)
+    df = features.build(db, "PM10", 0).set_index("issue_date")
+    # 2022-06-10 has no observation on the same doy in 2021, but its +-15 window does
+    assert df.loc[pd.Timestamp("2022-06-10"), "clim"] == pytest.approx(10.0)
+    assert df.loc[pd.Timestamp("2022-06-11"), "clim"] == pytest.approx(10.0)
+    # doy 366 (2024-12-31) never observed in a non-leap previous year
+    _measure(db, {date(2024, 12, 30): 5.0, date(2024, 12, 31): 5.0})
+    row = features.build(db, "PM10", 0, pd.DatetimeIndex(["2024-12-31"])).iloc[0]
+    assert row["clim"] == pytest.approx(
+        (10 * 30 + 1 * 30) / 60
+    )  # doy 351..365 and 1..15
+
+
+def test_mask_lags_recomputes_mean7(db):
+    _station(db)
+    days = _days(date(2022, 1, 1), date(2022, 1, 31))
+    _measure(db, {d: float(i) for i, d in enumerate(days)})
+    df = features.build(db, "PM10", 0)
+    masked = features.mask_lags(df, 2)
+    assert masked[["lag1", "lag2"]].isna().all().all()
+    expected = masked[[f"lag{k}" for k in range(3, 8)]].mean(axis=1)
+    np.testing.assert_allclose(masked["mean7"], expected)
+    assert df["lag1"].notna().all()  # input untouched

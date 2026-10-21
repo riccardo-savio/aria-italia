@@ -6,6 +6,7 @@ from pathlib import Path
 
 import duckdb
 import joblib
+import numpy as np
 import pandas as pd
 from sklearn.ensemble import HistGradientBoostingRegressor
 
@@ -16,6 +17,9 @@ QUANTILES = (0.1, 0.5, 0.9)
 MAX_ITER = 300
 MAX_ROWS = 400_000
 SEED = 0
+# share of training rows with lag1 (resp. lag1 and lag2) hidden, as at inference
+MASK_LAG1 = 0.3
+MASK_LAG2 = 0.1
 
 
 def model_path(model_dir: Path, pollutant: str, horizon: int, q: float) -> Path:
@@ -47,7 +51,9 @@ def fit_models(
 def _training_rows(
     con: duckdb.DuckDBPyConnection, pollutant: str, horizon: int, until: date | None
 ) -> pd.DataFrame:
-    """Rows with a known target, issue date >= WEATHER_START, target < ``until``."""
+    """Rows with a known target and at least one known lag (same freshness rule as
+    inference), issue date >= WEATHER_START, target < ``until``; lags are masked as
+    by the E2a reporting delay (see ``MASK_LAG1`` / ``MASK_LAG2``)."""
     last = con.execute(
         "SELECT max(date) FROM measurements_daily WHERE pollutant = ?", [pollutant]
     ).fetchall()[0][0]
@@ -60,13 +66,26 @@ def _training_rows(
     )
     if end < WEATHER_START:
         return pd.DataFrame()
-    rows = features.build(con, pollutant, horizon, pd.date_range(WEATHER_START, end))
-    rows = rows[rows["y"].notna()]
+    rows = features.build(
+        con, pollutant, horizon, pd.date_range(WEATHER_START, end), require_lag1=False
+    )
+    lags = [f"lag{k}" for k in features.LAGS]
+    keep = rows["y"].notna() & rows[lags].notna().any(axis=1)
     if until is not None:
-        rows = rows[rows["target_date"] < pd.Timestamp(until)]
+        keep &= rows["target_date"] < pd.Timestamp(until)
+    rows = rows[keep]
     if len(rows) > MAX_ROWS:
         rows = rows.sample(n=MAX_ROWS, random_state=SEED).sort_index()
-    return rows
+    u = np.random.default_rng(SEED).random(len(rows))
+    only1 = u < MASK_LAG1
+    both = (u >= MASK_LAG1) & (u < MASK_LAG1 + MASK_LAG2)
+    return pd.concat(
+        [
+            rows[~(only1 | both)],
+            features.mask_lags(rows[only1], 1),
+            features.mask_lags(rows[both], 2),
+        ]
+    ).sort_index()
 
 
 def train(

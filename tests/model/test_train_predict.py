@@ -204,3 +204,17 @@ def test_fit_models_tolerates_all_nan_feature(monkeypatch):
     assert sorted(models) == [0.1, 0.5, 0.9]
     preds = [models[q].predict(X.iloc[:5]) for q in (0.1, 0.9)]
     assert (preds[0] <= preds[1]).all()
+
+
+def test_training_rows_simulate_reporting_delay(con):
+    rows = train._training_rows(con, "PM10", 1, None)
+    assert rows["y"].notna().all()
+    lags = [f"lag{k}" for k in range(1, 8)]
+    missing1 = rows["lag1"].isna()
+    assert 0.35 <= missing1.mean() <= 0.45
+    assert 0.05 <= rows["lag2"].isna().mean() <= 0.15
+    masked = rows[missing1]
+    np.testing.assert_allclose(masked["mean7"], masked[lags].mean(axis=1))
+    # deterministic (fixed seed)
+    again = train._training_rows(con, "PM10", 1, None)
+    assert again["lag1"].isna().equals(missing1)
