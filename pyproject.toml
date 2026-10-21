@@ -36,6 +36,7 @@ packages = ["src/aria"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+filterwarnings = ["ignore:Using `httpx` with `starlette.testclient`"]
 
 [tool.ruff]
 extend-exclude = ["legacy"]

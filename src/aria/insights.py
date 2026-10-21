@@ -154,20 +154,29 @@ def _holds(
         return np.asarray(_OPS[cond.op](col, cond.threshold)) & ~np.isnan(col)
 
 
-def _latest_forecasts(con, station_id: str, pollutant: str) -> list[dict]:
+def latest_forecasts(con, station_id: str, pollutant: str) -> list[dict]:
     rows = con.execute(
-        "SELECT target_date, q50, p_exceed FROM forecasts WHERE station_id = ? AND "
+        "SELECT target_date, q50, p_exceed, q10, q90 FROM forecasts WHERE station_id = ? AND "
         "pollutant = ? AND issue_date = (SELECT MAX(issue_date) FROM forecasts "
         "WHERE station_id = ? AND pollutant = ?) ORDER BY target_date",
         [station_id, pollutant, station_id, pollutant],
     ).fetchall()
-    return [{"target_date": _iso(r[0]), "q50": r[1], "p_exceed": r[2]} for r in rows]
+    return [
+        {
+            "target_date": _iso(r[0]),
+            "q50": r[1],
+            "p_exceed": r[2],
+            "q10": r[3],
+            "q90": r[4],
+        }
+        for r in rows
+    ]
 
 
 def conditions(con, station_id: str, pollutant: str, today: date) -> dict:
     """Weather conditions that tend to accompany improvement after an exceedance."""
     limit = LIMITS[pollutant].value
-    fc = _latest_forecasts(con, station_id, pollutant)
+    fc = latest_forecasts(con, station_id, pollutant)
     if len(fc) >= 2 and all(r["q50"] is not None and r["q50"] <= limit for r in fc[:2]):
         return {"status": "already_ok", "items": []}
 
