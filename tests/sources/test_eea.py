@@ -1,5 +1,7 @@
 import io
+import tempfile
 from datetime import datetime
+from pathlib import Path
 
 import httpx
 import pandas as pd
@@ -138,3 +140,25 @@ def test_rows_outside_range_and_unknown_points_are_skipped(db, tmp_path, monkeyp
         )
         with httpx.Client() as c:
             assert eea.sync(db, c, "PM10", 1, START, END) == 0
+
+
+def test_day_sampler_wins_over_hourly_regardless_of_file_order():
+    day_sp, hour_sp = "IT/SPO.IT0001A_5_BETA_x", "IT/SPO.IT0001A_5_AUTO_x"
+    d = pd.Timestamp("2026-01-01")
+    day_rows = pd.DataFrame(
+        {
+            "Samplingpoint": day_sp, "Start": [d], "Value": pd.Series(["10.0"], dtype=object),
+            "AggType": "day", "Validity": 1, "Verification": 3,
+        }
+    )
+    hour_rows = pd.read_parquet(io.BytesIO(parquet(3, "90.0", sp=hour_sp)))
+    mapping = {day_sp: "IT0001A", hour_sp: "IT0001A"}
+    frames = []
+    for name, df in (("d", day_rows), ("h", hour_rows)):
+        path = Path(tempfile.mkdtemp()) / f"{name}.parquet"
+        df.to_parquet(path)
+        frames.append(eea._rows_from_file(path, "PM10", mapping, START, END)[0])
+    for order in (frames, frames[::-1]):
+        out = eea.resolve(pd.concat(order, ignore_index=True))
+        assert len(out) == 1
+        assert out.loc[0, "value"] == 10.0

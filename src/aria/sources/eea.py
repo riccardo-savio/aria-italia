@@ -19,6 +19,9 @@ log = logging.getLogger(__name__)
 
 URLS_ENDPOINT = "https://eeadmz1-downloads-api-appservice.azurewebsites.net/ParquetFile/urls"
 SOURCE = "eea"
+_ROW_COLS = [
+    "station_id", "pollutant", "date", "value", "hours_over", "verified", "from_day_rows"
+]
 _TS = "%Y-%m-%dT%H:%M:%SZ"
 
 _UPSERT = """
@@ -101,16 +104,28 @@ def _rows_from_file(
             continue
         daily.insert(0, "station_id", station)
         frames.append(daily)
-    cols = ["station_id", "pollutant", "date", "value", "hours_over", "verified"]
     if not frames:
-        return pd.DataFrame(columns=cols), unknown
+        return pd.DataFrame(columns=_ROW_COLS), unknown
     out = pd.concat(frames, ignore_index=True)
     out = out[(out["date"] >= start.date()) & (out["date"] <= end.date())]
     out["pollutant"] = pollutant
-    out = out.sort_values("verified", ascending=False).drop_duplicates(
-        ["station_id", "pollutant", "date"]
+    return out[_ROW_COLS], unknown
+
+
+def resolve(rows: pd.DataFrame) -> pd.DataFrame:
+    """One row per (station, pollutant, date), independent of input order.
+
+    Precedence: verified, then day-aggregated samplers (legal reference method
+    for PM), then the higher value (conservative, stable tie-break).
+    """
+    ordered = rows.sort_values(
+        ["verified", "from_day_rows", "value"],
+        ascending=False,
+        kind="stable",
     )
-    return out[cols], unknown
+    return ordered.drop_duplicates(["station_id", "pollutant", "date"]).reset_index(
+        drop=True
+    )
 
 
 def sync(
@@ -137,7 +152,9 @@ def sync(
     etags = dict(
         cur.execute("SELECT key, etag FROM fetch_log WHERE source = ?", [SOURCE]).fetchall()
     )
-    written = unknown_total = failed = done = 0
+    unknown_total = failed = done = 0
+    collected: list[pd.DataFrame] = []
+    pending: list[tuple[str, str]] = []
     with ThreadPoolExecutor(max_workers=workers) as pool:
         futures = {
             pool.submit(_download, client, u, etags.get(_fetch_key(u, start, end))): u
@@ -151,15 +168,9 @@ def sync(
                     rows, unknown = _rows_from_file(path, pollutant, mapping, start, end)
                     unknown_total += unknown
                     if not rows.empty:
-                        cur.register("_eea_rows", rows)
-                        cur.execute(_UPSERT)
-                        cur.unregister("_eea_rows")
-                        written += len(rows)
+                        collected.append(rows)
                     if etag:
-                        cur.execute(
-                            "INSERT OR REPLACE INTO fetch_log VALUES (?, ?, ?, now())",
-                            [SOURCE, _fetch_key(url, start, end), etag],
-                        )
+                        pending.append((_fetch_key(url, start, end), etag))
             except Exception as exc:  # noqa: BLE001 - one bad file must not stop the others
                 failed += 1
                 log.warning("EEA file failed: %s (%s)", url, exc)
@@ -168,6 +179,18 @@ def sync(
             done += 1
             if on_progress:
                 on_progress(done, len(urls))
+    written = 0
+    if collected:
+        rows = resolve(pd.concat(collected, ignore_index=True))
+        cur.register("_eea_rows", rows)
+        cur.execute(_UPSERT)
+        cur.unregister("_eea_rows")
+        written = len(rows)
+    for key, etag in pending:
+        cur.execute(
+            "INSERT OR REPLACE INTO fetch_log VALUES (?, ?, ?, now())",
+            [SOURCE, key, etag],
+        )
     if unknown_total:
         log.info("EEA %s: skipped %d unknown sampling points", pollutant, unknown_total)
     if failed:

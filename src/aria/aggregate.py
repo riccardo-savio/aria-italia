@@ -55,7 +55,7 @@ def _o3(hourly: pd.Series) -> pd.DataFrame:
 
 def from_parquet_frame(df: pd.DataFrame, pollutant: str) -> pd.DataFrame:
     """Daily rows (date, value, hours_over, verified) from one sampling point's frame."""
-    cols = ["date", "value", "hours_over", "verified"]
+    cols = ["date", "value", "hours_over", "verified", "from_day_rows"]
     df = df[df["Validity"] > 0]
     if df.empty:
         return pd.DataFrame(columns=cols)
@@ -76,6 +76,7 @@ def from_parquet_frame(df: pd.DataFrame, pollutant: str) -> pd.DataFrame:
                         "value": day["Value"],
                         "hours_over": 0,
                         "verified": day["ok"],
+                        "from_day_rows": True,
                     }
                 )
             )
@@ -86,6 +87,7 @@ def from_parquet_frame(df: pd.DataFrame, pollutant: str) -> pd.DataFrame:
         verified = hourly.groupby(hourly["Start"].dt.date)["ok"].all()
         stat = stat.reset_index()
         stat["verified"] = stat["date"].map(verified).astype(bool)
+        stat["from_day_rows"] = False
         parts.append(stat)
     if not parts:
         return pd.DataFrame(columns=cols)
