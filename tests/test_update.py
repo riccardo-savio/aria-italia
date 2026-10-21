@@ -1,0 +1,197 @@
+import threading
+from datetime import datetime
+from pathlib import Path
+
+import httpx
+import pytest
+
+from aria import db
+from aria.sources import openmeteo
+from aria.update import Updater
+
+
+@pytest.fixture
+def env(tmp_path: Path, monkeypatch):
+    """Updater with every source stubbed; ``calls`` records what was requested."""
+    con = db.shared(tmp_path / "t.duckdb")
+    calls: dict[str, list] = {"sync": [], "history": [], "recent": [], "predict": []}
+    monkeypatch.setattr("aria.update.stations.refresh_stations", lambda con, client: 0)
+    monkeypatch.setattr(
+        "aria.update.eea.sync",
+        lambda con, client, pol, ds, start, end, **kw: (
+            calls["sync"].append((pol, ds, start.year)) or 0
+        ),
+    )
+    monkeypatch.setattr(
+        "aria.update.openmeteo.fetch_recent_and_forecast",
+        lambda *a, **kw: calls["recent"].append(a[3]) or 0,
+    )
+    monkeypatch.setattr(
+        "aria.update.openmeteo.fetch_history",
+        lambda con, client, budget, cells, s, e, **kw: (
+            calls["history"].append((s.year, [c[0] for c in cells])) or 0
+        ),
+    )
+    updater = Updater(
+        tmp_path / "t.duckdb",
+        lambda: httpx.Client(),
+        lambda c: calls["predict"].append(1) or 0,
+    )
+    return updater, con, calls
+
+
+def test_second_start_while_running_is_noop(env, monkeypatch):
+    updater, _, _ = env
+    gate, entered = threading.Event(), threading.Event()
+
+    def slow_refresh(con, client):
+        entered.set()
+        gate.wait(5)
+        return 0
+
+    monkeypatch.setattr("aria.update.stations.refresh_stations", slow_refresh)
+    updater.start()
+    assert entered.wait(5)
+    thread = updater._thread
+    updater.start()
+    assert updater._thread is thread
+    assert updater.status().state == "updating"
+    gate.set()
+    thread.join(5)
+    assert updater.status().state == "done"
+    assert updater.status().last_update is not None
+
+
+def test_offline_sets_error_and_keeps_db_readable(env, monkeypatch):
+    updater, con, _ = env
+    con.execute(
+        "INSERT INTO measurements_daily VALUES ('S1','PM10','2026-01-01',10,NULL,TRUE)"
+    )
+
+    def boom(*a, **kw):
+        raise httpx.ConnectError("offline")
+
+    monkeypatch.setattr("aria.update.stations.refresh_stations", boom)
+    monkeypatch.setattr("aria.update.eea.sync", boom)
+    con.execute(
+        "INSERT INTO stations VALUES ('S1','n',45,9,'c','c','MI','L','u','t','45.00_9.00',TRUE)"
+    )
+    monkeypatch.setattr("aria.update.openmeteo.fetch_recent_and_forecast", boom)
+    monkeypatch.setattr("aria.update.openmeteo.fetch_history", boom)
+    updater.run_once()
+    st = updater.status()
+    assert st.state == "error"
+    assert "non raggiungibil" in st.message
+    assert "altri errori" in st.message
+    assert con.execute("SELECT count(*) FROM measurements_daily").fetchone()[0] == 1
+
+
+def test_per_file_errors_make_error_state_and_year_not_logged(env, monkeypatch):
+    updater, con, _ = env
+
+    def sync(con, client, pol, ds, start, end, on_error=None, **kw):
+        on_error("http://x/f.parquet", RuntimeError("bad"))
+        return 0
+
+    monkeypatch.setattr("aria.update.eea.sync", sync)
+    updater.run_once()
+    assert updater.status().state == "error"
+    assert "Alcuni file EEA non scaricati" in updater.status().message
+    assert (
+        con.execute(
+            "SELECT count(*) FROM fetch_log WHERE source='backfill'"
+        ).fetchone()[0]
+        == 0
+    )
+
+
+def test_backfill_resumes_newest_year_first(env, monkeypatch):
+    updater, con, calls = env
+    last = openmeteo.today().year - 1
+
+    def sync(con, client, pol, ds, start, end, **kw):
+        calls["sync"].append((pol, ds, start.year))
+        if ds == 2 and pol == "O3" and start.year == last:
+            updater.stop()  # simulate Ctrl-C right after the newest year completes
+        return 0
+
+    monkeypatch.setattr("aria.update.eea.sync", sync)
+    updater.run_once()
+    assert updater.status().state == "idle"
+    first = [c for c in calls["sync"] if c[1] == 2]
+    assert {y for _, _, y in first} == {last}
+    assert (
+        con.execute(
+            "SELECT count(*) FROM fetch_log WHERE source='backfill'"
+        ).fetchone()[0]
+        == 4
+    )
+
+    calls["sync"].clear()
+    monkeypatch.setattr(
+        "aria.update.eea.sync",
+        lambda con, client, pol, ds, start, end, **kw: (
+            calls["sync"].append((pol, ds, start.year)) or 0
+        ),
+    )
+    updater.run_once()
+    second = [c for c in calls["sync"] if c[1] == 2]
+    assert second[0][2] == last - 1
+    assert all(y != last for _, _, y in second)
+    assert con.execute(
+        "SELECT value FROM meta WHERE key='eea_backfill_done'"
+    ).fetchone() == ("1",)
+    assert updater.status().state == "done"
+
+
+def test_quota_exceeded_is_not_error(env, monkeypatch):
+    updater, con, calls = env
+    con.execute(
+        "INSERT INTO stations VALUES ('S1','n',45,9,'c','c','MI','L','u','t','45.50_9.25',TRUE)"
+    )
+
+    def quota(*a, **kw):
+        raise openmeteo.QuotaExceeded("limit")
+
+    monkeypatch.setattr("aria.update.openmeteo.fetch_history", quota)
+    updater.run_once()
+    st = updater.status()
+    assert st.state == "done"
+    assert st.message == "Quota meteo giornaliera esaurita, riprendo al prossimo avvio"
+    assert calls["recent"][0] == [("45.50_9.25", 45.5, 9.25)]
+
+
+def test_weather_history_fetches_only_incomplete_cells(env):
+    updater, con, calls = env
+    con.execute(
+        "INSERT INTO stations VALUES ('S1','n',45,9,'c','c','MI','L','u','t','45.50_9.25',TRUE),"
+        "('S2','n',44,9,'c','c','GE','L','u','t','44.00_9.00',TRUE)"
+    )
+    # cell S1 fully covered for 2021, S2 empty
+    con.execute(
+        "INSERT INTO weather_daily SELECT '45.50_9.25', d::DATE, 0,0,0,0,0,0,0, FALSE "
+        "FROM range(DATE '2021-01-01', DATE '2022-01-01', INTERVAL 1 DAY) t(d)"
+    )
+    updater.run_once()
+    by_year = dict(calls["history"])
+    assert by_year[2021] == ["44.00_9.00"]
+    assert by_year[openmeteo.today().year] == ["44.00_9.00", "45.50_9.25"]
+    assert [y for y, _ in calls["history"]] == sorted(
+        by_year, reverse=True
+    )  # newest first
+
+
+def test_predict_called_only_when_model_exists(env):
+    updater, con, calls = env
+    updater.run_once()
+    assert calls["predict"] == []
+    con.execute("INSERT INTO meta VALUES ('model_version', 'v1')")
+    updater.run_once()
+    assert calls["predict"] == [1]
+
+
+def test_last_update_loaded_from_meta(tmp_path):
+    con = db.shared(tmp_path / "m.duckdb")
+    con.execute("INSERT INTO meta VALUES ('last_update', '2026-10-20T08:00:00')")
+    up = Updater(tmp_path / "m.duckdb", httpx.Client, lambda c: 0)
+    assert up.status().last_update == datetime(2026, 10, 20, 8, 0)
