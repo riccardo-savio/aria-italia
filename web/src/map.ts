@@ -1,0 +1,78 @@
+import L from "leaflet";
+import "leaflet/dist/leaflet.css";
+import type { MapPoint } from "./api";
+import { dayLabels, levelColor } from "./levels";
+import * as state from "./state";
+
+const TILES =
+  "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}";
+
+let map: L.Map;
+let layer: L.LayerGroup;
+let onPick: (stationId: string) => void;
+
+export function initMap(el: HTMLElement, onSelect: (stationId: string) => void): L.Map {
+  onPick = onSelect;
+  map = L.map(el, { zoomControl: false }).setView([42.3, 12.3], 6);
+  L.control.zoom({ position: "bottomright" }).addTo(map);
+  L.tileLayer(TILES, { maxZoom: 16, attribution: "Tiles © Esri" }).addTo(map);
+  layer = L.layerGroup().addTo(map);
+
+  const wrap = el.parentElement!;
+  wrap.appendChild(buildDayBar());
+  wrap.appendChild(buildLegend());
+
+  const fit = () => map.invalidateSize();
+  new ResizeObserver(fit).observe(wrap);
+  window.addEventListener("resize", fit);
+  requestAnimationFrame(fit);
+  return map;
+}
+
+function buildDayBar(): HTMLElement {
+  const bar = document.createElement("div");
+  bar.className = "daybar seg";
+  const labels = dayLabels(new Date());
+  labels.forEach((text, i) => {
+    const b = document.createElement("button");
+    b.textContent = text;
+    b.dataset.day = String(i);
+    b.onclick = () => state.set({ day: i as state.AppState["day"] });
+    bar.appendChild(b);
+  });
+  const sync = (s: state.AppState) =>
+    bar.querySelectorAll("button").forEach((b) =>
+      b.classList.toggle("on", Number(b.dataset.day) === s.day),
+    );
+  state.subscribe(sync);
+  sync(state.get());
+  return bar;
+}
+
+function buildLegend(): HTMLElement {
+  const el = document.createElement("div");
+  el.className = "maplegend";
+  const dot = (c: string) => `<i style="background:${c}"></i>`;
+  el.innerHTML =
+    `Previsione${dot(levelColor("ok"))}sotto limite${dot(levelColor("near"))}vicino` +
+    `${dot(levelColor("over"))}sopra${dot(levelColor(null))}nessun dato`;
+  return el;
+}
+
+export function renderMarkers(points: MapPoint[]): void {
+  layer.clearLayers();
+  const pollutant = state.get().pollutant;
+  for (const p of points) {
+    const value = p.value === null ? "n/d" : String(Math.round(p.value));
+    L.circleMarker([p.lat, p.lon], {
+      radius: 7,
+      weight: 2,
+      color: "#fff",
+      fillColor: levelColor(p.level),
+      fillOpacity: 0.9,
+    })
+      .bindTooltip(`${p.name} · ${pollutant} ${value}`)
+      .on("click", () => onPick(p.station_id))
+      .addTo(layer);
+  }
+}
