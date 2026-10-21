@@ -2,6 +2,7 @@
 
 import logging
 import math
+import time
 from datetime import date, datetime, timedelta, timezone
 
 import duckdb
@@ -25,6 +26,9 @@ HOURLY_VARS = (
 )
 CAMS_VARS = {"PM10": "pm10", "PM2.5": "pm2_5", "NO2": "nitrogen_dioxide", "O3": "ozone"}
 TIMEZONE = "Etc/GMT-1"
+RATE_LIMIT_WAIT = 61  # seconds; the free API also caps units per minute (600)
+RATE_LIMIT_RETRIES = 3
+_sleep = time.sleep
 _UTC1 = timezone(timedelta(hours=1))
 _COLS = [
     "temp_mean",
@@ -92,14 +96,36 @@ class Budget:
         )
 
 
-def _get(client: httpx.Client, url: str, params: dict) -> list[dict]:
-    """GET and normalise to a list (one entry per location, in request order)."""
-    resp = client.get(url, params=params)
-    if resp.status_code == 429:
-        raise QuotaExceeded(f"HTTP 429 from {url}")
+def _get(
+    client: httpx.Client, url: str, params: dict, rate_retries: int = 0
+) -> list[dict]:
+    """GET and normalise to a list (one entry per location, in request order).
+
+    A per-minute rate limit (429 "Minutely ...") is waited out up to
+    ``rate_retries`` times; any other 429 (hourly/daily quota) raises QuotaExceeded.
+    """
+    for attempt in range(rate_retries + 1):
+        resp = client.get(url, params=params)
+        if resp.status_code != 429:
+            break
+        if attempt == rate_retries or not _minutely(resp):
+            raise QuotaExceeded(f"HTTP 429 from {url}: {_reason(resp)}")
+        log.info("Open-Meteo per-minute limit, waiting %ss", RATE_LIMIT_WAIT)
+        _sleep(RATE_LIMIT_WAIT)
     resp.raise_for_status()
     body = resp.json()
     return body if isinstance(body, list) else [body]
+
+
+def _reason(resp: httpx.Response) -> str:
+    try:
+        return str(resp.json().get("reason", ""))
+    except (ValueError, AttributeError):  # not JSON, or not an object
+        return ""
+
+
+def _minutely(resp: httpx.Response) -> bool:
+    return "minutely" in _reason(resp).lower()
 
 
 def _location_params(cells: list[tuple[str, float, float]]) -> dict:
@@ -182,7 +208,8 @@ def fetch_history(
                 "start_date": first.isoformat(),
                 "end_date": last.isoformat(),
             }
-            total += _write(con, chunk, _get(client, ARCHIVE_URL, params), None)
+            payloads = _get(client, ARCHIVE_URL, params, RATE_LIMIT_RETRIES)
+            total += _write(con, chunk, payloads, None)
     return total
 
 
@@ -203,7 +230,8 @@ def fetch_recent_and_forecast(
             "past_days": past_days,
             "forecast_days": forecast_days,
         }
-        total += _write(con, chunk, _get(client, FORECAST_URL, params), today())
+        payloads = _get(client, FORECAST_URL, params, RATE_LIMIT_RETRIES)
+        total += _write(con, chunk, payloads, today())
     return total
 
 

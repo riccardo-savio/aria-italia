@@ -181,3 +181,66 @@ def test_fetch_cams_daily_mean_for_pm10():
     params = route.calls[0].request.url.params
     assert params["domains"] == "cams_europe" and params["hourly"] == "pm10"
     assert params["timezone"] == "Etc/GMT-1" and params["forecast_days"] == "5"
+
+
+MINUTELY = {
+    "reason": "Minutely API request limit exceeded. Please try again in one minute.",
+    "error": True,
+}
+HOURLY = {
+    "reason": "Hourly API request limit exceeded. Please try again in the next hour.",
+    "error": True,
+}
+
+
+@respx.mock
+def test_minutely_429_waits_and_retries_without_double_charge(db, monkeypatch):
+    waits = []
+    monkeypatch.setattr(om, "_sleep", waits.append)
+    route = respx.get(ARCHIVE).mock(
+        side_effect=[
+            httpx.Response(429, json=MINUTELY),
+            httpx.Response(200, json={"hourly": _hourly("2025-01-01")}),
+        ]
+    )
+    budget = om.Budget(db)
+    with httpx.Client() as client:
+        n = om.fetch_history(
+            db, client, budget, [("a", 45.0, 9.0)], date(2025, 1, 1), date(2025, 1, 1)
+        )
+    assert n == 1 and route.call_count == 2
+    assert waits == [om.RATE_LIMIT_WAIT]
+    assert budget.remaining() == 9000 - 1
+
+
+@respx.mock
+def test_minutely_429_gives_up_after_retries(db, monkeypatch):
+    waits = []
+    monkeypatch.setattr(om, "_sleep", waits.append)
+    respx.get(FORECAST).mock(return_value=httpx.Response(429, json=MINUTELY))
+    with httpx.Client() as client, pytest.raises(om.QuotaExceeded):
+        om.fetch_recent_and_forecast(db, client, om.Budget(db), [("a", 45.0, 9.0)])
+    assert len(waits) == om.RATE_LIMIT_RETRIES
+
+
+@respx.mock
+def test_hourly_429_stops_without_waiting(db, monkeypatch):
+    waits = []
+    monkeypatch.setattr(om, "_sleep", waits.append)
+    respx.get(ARCHIVE).mock(return_value=httpx.Response(429, json=HOURLY))
+    with httpx.Client() as client, pytest.raises(om.QuotaExceeded):
+        om.fetch_history(
+            db, client, om.Budget(db), [("a", 45.0, 9.0)],
+            date(2025, 1, 1), date(2025, 1, 1),
+        )  # fmt: skip
+    assert waits == []
+
+
+@respx.mock
+def test_cams_does_not_wait_on_minutely_429(monkeypatch):
+    waits = []
+    monkeypatch.setattr(om, "_sleep", waits.append)
+    respx.get(AIR).mock(return_value=httpx.Response(429, json=MINUTELY))
+    with httpx.Client() as client, pytest.raises(om.QuotaExceeded):
+        om.fetch_cams(client, 45.0, 9.0, "PM10")
+    assert waits == []
