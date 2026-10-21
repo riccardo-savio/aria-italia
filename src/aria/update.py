@@ -108,6 +108,9 @@ class Updater:
                         self._ran += 1
                 except httpx.HTTPError as exc:
                     self._errors.append(self._network_message(label, exc))
+        except KeyboardInterrupt:  # Ctrl-C in ``aria update``: an interrupted run
+            self._stop.set()
+            raise
         except Exception as exc:  # noqa: BLE001 - never leave the status stuck on "updating"
             self._errors.append(f"Aggiornamento non riuscito: {exc}")
         finally:

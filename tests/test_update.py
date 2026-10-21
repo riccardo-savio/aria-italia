@@ -294,3 +294,22 @@ def test_offline_with_model_does_not_refresh_last_update(env, monkeypatch):
     assert st.state == "error"
     row = con.execute("SELECT value FROM meta WHERE key='last_update'").fetchone()
     assert row == ("2026-10-20T08:00:00",)
+
+
+def test_keyboard_interrupt_is_a_stop_not_a_fresh_update(env, monkeypatch):
+    updater, con, _ = env
+
+    def interrupted(*a, **kw):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr("aria.update.eea.sync", interrupted)
+    with pytest.raises(KeyboardInterrupt):
+        updater.run_once()
+    st = updater.status()
+    assert st.state == "idle"
+    assert st.message == "Aggiornamento interrotto"
+    assert st.last_update is None
+    assert (
+        con.execute("SELECT count(*) FROM meta WHERE key='last_update'").fetchone()[0]
+        == 0
+    )
