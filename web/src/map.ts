@@ -1,6 +1,7 @@
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import type { MapPoint } from "./api";
+import { escapeHtml } from "./format";
 import { dayLabels, levelColor } from "./levels";
 import * as state from "./state";
 
@@ -71,7 +72,7 @@ export function renderMarkers(points: MapPoint[]): void {
       fillColor: levelColor(p.level),
       fillOpacity: 0.9,
     })
-      .bindTooltip(`${p.name} · ${pollutant} ${value}`)
+      .bindTooltip(escapeHtml(`${p.name} · ${pollutant} ${value}`))
       .on("click", () => onPick(p.station_id))
       .addTo(layer);
   }

@@ -1,4 +1,5 @@
-import { getMap, getStatus, POLLUTANTS } from "./api";
+import { getMap, getStation, getStatus, POLLUTANTS } from "./api";
+import { renderCard } from "./card";
 import { initMap, renderMarkers } from "./map";
 import * as state from "./state";
 import "./styles.css";
@@ -28,13 +29,33 @@ async function refreshMap(s: state.AppState): Promise<void> {
   }
 }
 
-function renderPanel(s: state.AppState): void {
+let cardSeq = 0;
+async function refreshCard(s: state.AppState): Promise<void> {
+  const mine = ++cardSeq;
   if (s.stationId === null) {
-    panel.innerHTML = `<div class="placeholder">Seleziona una stazione sulla mappa</div>`;
+    panel.replaceChildren();
+    const ph = document.createElement("div");
+    ph.className = "placeholder";
+    ph.textContent = "Seleziona una stazione sulla mappa";
+    panel.append(ph);
+    return;
+  }
+  try {
+    const data = await getStation(s.stationId, s.pollutant);
+    if (mine === cardSeq) renderCard(panel, data, s);
+  } catch (e) {
+    if (mine === cardSeq) {
+      panel.replaceChildren();
+      const err = document.createElement("div");
+      err.className = "placeholder";
+      err.textContent = `Errore: ${(e as Error).message}`;
+      panel.append(err);
+    }
   }
 }
 
 let last: { pollutant?: string; day?: number } = {};
+let lastCard: { pollutant?: string; stationId?: string | null } = {};
 state.subscribe((s) => {
   polEl.querySelectorAll("button").forEach((b) =>
     b.classList.toggle("on", b.dataset.pollutant === s.pollutant),
@@ -43,9 +64,14 @@ state.subscribe((s) => {
     last = { pollutant: s.pollutant, day: s.day };
     void refreshMap(s);
   }
-  renderPanel(s);
+  if (s.pollutant !== lastCard.pollutant || s.stationId !== lastCard.stationId) {
+    lastCard = { pollutant: s.pollutant, stationId: s.stationId };
+    void refreshCard(s);
+  }
 });
-state.set({});
+// Deep link: ?station=<id> opens that station's card (also handy for screenshots).
+const initial = new URLSearchParams(location.search).get("station");
+state.set(initial ? { stationId: initial } : {});
 
 async function pollStatus(): Promise<void> {
   try {
