@@ -11,6 +11,7 @@ const TILES =
 let map: L.Map;
 let layer: L.LayerGroup;
 let onPick: (stationId: string) => void;
+let known = new Map<string, MapPoint>();
 
 export function initMap(el: HTMLElement, onSelect: (stationId: string) => void): L.Map {
   onPick = onSelect;
@@ -60,8 +61,21 @@ function buildLegend(): HTMLElement {
   return el;
 }
 
+export function flyTo(lat: number, lon: number, zoom: number): void {
+  map.flyTo([lat, lon], zoom);
+}
+
+/** Fit the view to the given stations; returns false when none is on the map. */
+export function fitStations(ids: string[]): boolean {
+  const pts = ids.map((id) => known.get(id)).filter((p): p is MapPoint => p !== undefined);
+  if (pts.length === 0) return false;
+  map.flyToBounds(L.latLngBounds(pts.map((p) => [p.lat, p.lon] as [number, number])), { padding: [40, 40], maxZoom: 11 });
+  return true;
+}
+
 export function renderMarkers(points: MapPoint[]): void {
   layer.clearLayers();
+  known = new Map(points.map((p) => [p.station_id, p]));
   const pollutant = state.get().pollutant;
   for (const p of points) {
     const value = p.value === null ? "n/d" : String(Math.round(p.value));

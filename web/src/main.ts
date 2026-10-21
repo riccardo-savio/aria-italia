@@ -1,12 +1,18 @@
-import { getMap, getStation, getStatus, POLLUTANTS } from "./api";
+import { getMap, getStation, POLLUTANTS } from "./api";
 import { renderCard } from "./card";
-import { initMap, renderMarkers } from "./map";
+import { fitStations, flyTo, initMap, renderMarkers } from "./map";
+import { initSearch } from "./search";
+import { initStatus } from "./status";
 import * as state from "./state";
 import "./styles.css";
 
 const polEl = document.getElementById("pol")!;
 const panel = document.getElementById("panel")!;
 const statusEl = document.getElementById("status")!;
+const mapErr = document.createElement("div");
+mapErr.className = "maperror";
+mapErr.hidden = true;
+document.getElementById("mapwrap")!.appendChild(mapErr);
 
 POLLUTANTS.forEach((p) => {
   const b = document.createElement("button");
@@ -23,9 +29,13 @@ async function refreshMap(s: state.AppState): Promise<void> {
   const mine = ++seq;
   try {
     const points = await getMap(s.pollutant, s.day);
-    if (mine === seq) renderMarkers(points);
+    if (mine !== seq) return;
+    renderMarkers(points);
+    mapErr.hidden = true;
   } catch (e) {
-    if (mine === seq) statusEl.textContent = `Errore: ${(e as Error).message}`;
+    if (mine !== seq) return;
+    mapErr.textContent = `Errore: ${(e as Error).message}`;
+    mapErr.hidden = false;
   }
 }
 
@@ -73,15 +83,18 @@ state.subscribe((s) => {
 const initial = new URLSearchParams(location.search).get("station");
 state.set(initial ? { stationId: initial } : {});
 
-async function pollStatus(): Promise<void> {
-  try {
-    const st = await getStatus();
-    statusEl.textContent =
-      st.state === "updating" ? "Aggiornamento in corso…" :
-      st.state === "error" ? `Errore: ${st.message ?? "aggiornamento non riuscito"}` : "";
-    if (st.state === "updating") setTimeout(pollStatus, 2000);
-  } catch {
-    /* status is shown best-effort in this shell */
+initSearch(document.getElementById("search") as HTMLInputElement, (hit) => {
+  if (hit.kind === "comune") {
+    if (hit.station_ids.length > 0) state.set({ stationId: hit.station_ids[0] });
+    flyTo(hit.lat, hit.lon, 11);
+  } else if (!fitStations(hit.station_ids)) {
+    flyTo(hit.lat, hit.lon, 9);
   }
-}
-void pollStatus();
+});
+
+initStatus(statusEl, () => {
+  const s = state.get();
+  void refreshMap(s);
+  lastCard = { pollutant: s.pollutant, stationId: s.stationId };
+  void refreshCard(s);
+});

@@ -8,8 +8,18 @@ header h1{font-size:17px;margin:0 12px 0 0}
 .seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
 .seg button{border:0;background:none;padding:6px 12px;cursor:pointer;font:inherit;color:var(--mute)}
 .seg button.on{background:var(--ink);color:#fff}
-.search{margin-left:auto;padding:6px 10px;border:1px solid var(--line);border-radius:8px;font:inherit;min-width:180px}
+.searchbox{position:relative;margin-left:auto}
+.search{padding:6px 10px;border:1px solid var(--line);border-radius:8px;font:inherit;min-width:220px}
 .status{font-size:12px;color:var(--mute)}
+.status.error{color:var(--bad)}
+.suggestions{position:absolute;z-index:1000;top:100%;left:0;right:0;margin:4px 0 0;padding:4px 0;list-style:none;background:#fff;border:1px solid var(--line);border-radius:8px;box-shadow:0 4px 14px #0002;max-height:320px;overflow:auto}
+.suggestions li{padding:6px 12px;cursor:pointer;display:flex;justify-content:space-between;gap:10px}
+.suggestions li span{color:var(--mute);font-size:11px}
+.suggestions li.on,.suggestions li:hover{background:var(--bg)}
+.suggestions li.none{color:var(--mute);cursor:default}
+.maperror{position:absolute;z-index:500;top:56px;left:50%;transform:translateX(-50%);background:#fff;color:var(--bad);padding:6px 12px;border-radius:8px;box-shadow:0 1px 4px #0002;font-size:12px}
+.cams-toggle{display:inline-block;margin-top:6px;font-size:12px;cursor:pointer}
+.cams-note{color:var(--mute)}
 main{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);height:calc(100vh - 56px)}
 .mapwrap{position:relative;height:100%;min-height:420px}
 #map{position:absolute;inset:0}

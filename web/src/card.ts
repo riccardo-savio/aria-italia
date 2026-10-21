@@ -1,4 +1,4 @@
-import { type ForecastDay, type StationCard } from "./api";
+import { getCams, type CamsPoint, type ForecastDay, type Pollutant, type StationCard } from "./api";
 import { dayLabel, fmtDate, fmtPercent, fmtValue, conditionText, historySentence, monthName } from "./format";
 import { trendSvg } from "./chart";
 import { levelColor } from "./levels";
@@ -86,18 +86,59 @@ function whenImproves(data: StationCard, msg: string | null): HTMLElement {
   return c;
 }
 
-function trend(data: StationCard): HTMLElement {
+const camsCache = new Map<string, CamsPoint[]>();
+
+function trend(data: StationCard, app: state.AppState): HTMLElement {
   const c = card("Andamento", true);
-  const wrap = h("div", { cls: "trend" });
   if (data.observed.length === 0 && data.days.length === 0) {
     return explained(c, "Nessuna misura disponibile");
   }
-  wrap.innerHTML = trendSvg(data.observed, data.days, data.limit.value); // numbers and Italian day labels only
-  c.append(wrap);
-  const caption = data.days.length > 0
+  const wrap = h("div", { cls: "trend" });
+  const legend = h("div", { cls: "muted" });
+  const note = h("span", { cls: "cams-note" });
+  const box = h("input");
+  box.type = "checkbox";
+  box.checked = app.cams;
+  const toggle = h("label", { cls: "cams-toggle" }, box, " Confronta con Copernicus ", note);
+  const base = data.days.length > 0
     ? "Linea grigia: misurato · tratteggio blu: modello con fascia di incertezza"
     : "Linea grigia: misurato";
-  c.append(h("div", { cls: "muted", text: caption }));
+  const key = `${data.station.station_id}|${data.limit.pollutant}`;
+
+  const draw = (cams?: CamsPoint[]) => {
+    // numbers and Italian day labels only
+    wrap.innerHTML = trendSvg(data.observed, data.days, data.limit.value, cams);
+    legend.textContent = cams && cams.length > 0 ? `${base} · viola: Copernicus CAMS` : base;
+  };
+  const update = async () => {
+    note.textContent = "";
+    if (!box.checked) return draw();
+    let cams = camsCache.get(key);
+    if (!cams) {
+      draw();
+      note.textContent = "Carico Copernicus…";
+      try {
+        cams = await getCams(data.station.station_id, data.limit.pollutant as Pollutant);
+        camsCache.set(key, cams);
+      } catch {
+        if (!wrap.isConnected) return;
+        box.checked = false;
+        state.set({ cams: false });
+        note.textContent = "Copernicus non raggiungibile";
+        return;
+      }
+      if (!wrap.isConnected || !box.checked) return;
+      note.textContent = cams.length === 0 ? "Nessun dato Copernicus per questa stazione" : "";
+    }
+    draw(cams);
+  };
+  box.onchange = () => {
+    state.set({ cams: box.checked });
+    void update();
+  };
+  draw();
+  c.append(wrap, legend, toggle);
+  if (box.checked) void update();
   return c;
 }
 
@@ -125,8 +166,17 @@ function historyCard(data: StationCard): HTMLElement {
   now.style.top = "-17px";
   bar.append(band, dot, normal, now);
   c.append(bar);
-  const means = hist.yearly_means.map((m) => `${m.year} → ${fmtValue(m.mean)}`).join(" · ");
-  c.append(h("div", { cls: "muted", text: `Media di ${month}: ${means}` }));
+  const ym = hist.yearly_means;
+  const picks = ym.length > 0 ? [ym[0], ym[Math.floor((ym.length - 1) / 2)], ym[ym.length - 1]] : [];
+  const shown = picks.filter((m, i) => picks.findIndex((o) => o.year === m.year) === i);
+  if (shown.length > 0) {
+    const line = h("div", { cls: "muted", text: `Media di ${month}: ` });
+    shown.forEach((m, i) => {
+      if (i > 0) line.append(" · ");
+      line.append(`${m.year} → `, h("b", { text: fmtValue(m.mean) }));
+    });
+    c.append(line);
+  }
   return c;
 }
 
@@ -174,7 +224,7 @@ export function renderCard(el: HTMLElement, data: StationCard, app: state.AppSta
   grid.append(
     todayTomorrow(data, msg),
     whenImproves(data, msg),
-    trend(data),
+    trend(data, app),
     historyCard(data),
     conditionsCard(data, msg),
   );
