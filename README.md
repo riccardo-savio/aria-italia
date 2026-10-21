@@ -14,4 +14,4 @@ Altri comandi: `uv run aria update`, `uv run aria train`, `uv run aria backtest 
 
 ## Primo avvio
 
-Il primo avvio scarica lo storico: può richiedere tempo, e il meteo storico si completa in più giorni per i limiti gratuiti di Open-Meteo. Quando c'è abbastanza storico meteo (almeno 365 giorni per l'80% delle celle) il primo modello viene addestrato automaticamente.
+Il primo avvio scarica lo storico: può richiedere tempo, e il meteo storico si completa in più giorni per i limiti gratuiti di Open-Meteo. Quando c'è abbastanza storico meteo (almeno 180 giorni per l'80% delle celle) il primo modello viene addestrato automaticamente.

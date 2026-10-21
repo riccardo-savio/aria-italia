@@ -182,7 +182,7 @@ def _seed(db, n_cells, n_ok):
             "INSERT INTO stations (station_id, cell_id, active) VALUES (?, ?, TRUE)",
             [f"s{i}", f"c{i}"],
         )
-        rows = 365 if i < n_ok else 364
+        rows = 180 if i < n_ok else 179
         db.executemany(
             "INSERT INTO weather_daily (cell_id, date, is_forecast) VALUES (?, ?, FALSE)",
             [(f"c{i}", start + timedelta(days=d)) for d in range(rows)],

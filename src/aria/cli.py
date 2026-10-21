@@ -18,7 +18,7 @@ from aria.model import backtest, predict, train
 from aria.update import Updater
 
 DEFAULT_PORT = 8765
-MIN_DAYS = 365
+MIN_DAYS = 180
 MIN_CELL_SHARE = 0.8
 NO_DIST_MESSAGE = (
     "Interfaccia non compilata: esegui "
