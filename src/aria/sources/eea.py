@@ -39,20 +39,28 @@ def list_urls(
     end: datetime,
 ) -> list[str]:
     """Parquet file URLs for Italy, one pollutant and a date range."""
-    body = {
-        "countries": ["IT"],
-        "cities": [],
-        "pollutants": [pollutant],
-        "dataset": dataset,
-        "source": "Api",
-        "dateTimeStart": start.strftime(_TS),
-        "dateTimeEnd": end.strftime(_TS),
-        "aggregationType": "hour",
-    }
-    resp = client.post(URLS_ENDPOINT, json=body)
-    resp.raise_for_status()
-    lines = [ln.strip() for ln in resp.text.lstrip("﻿").splitlines()]
-    return [ln for ln in lines[1:] if ln]
+    urls: dict[str, None] = {}  # ordered, de-duplicated union of hour and day files
+    for aggregation in ("hour", "day"):
+        body = {
+            "countries": ["IT"],
+            "cities": [],
+            "pollutants": [pollutant],
+            "dataset": dataset,
+            "source": "Api",
+            "dateTimeStart": start.strftime(_TS),
+            "dateTimeEnd": end.strftime(_TS),
+            "aggregationType": aggregation,
+        }
+        resp = client.post(URLS_ENDPOINT, json=body)
+        resp.raise_for_status()
+        lines = [ln.strip() for ln in resp.text.lstrip("\ufeff").splitlines()]
+        urls.update(dict.fromkeys(ln for ln in lines[1:] if ln))
+    return list(urls)
+
+
+def _fetch_key(url: str, start: datetime, end: datetime) -> str:
+    """fetch_log key: an ETag only covers the date range it was ingested for."""
+    return f"{url}|{start.date()}|{end.date()}"
 
 
 def _download(
@@ -131,7 +139,10 @@ def sync(
     )
     written = unknown_total = failed = done = 0
     with ThreadPoolExecutor(max_workers=workers) as pool:
-        futures = {pool.submit(_download, client, u, etags.get(u)): u for u in urls}
+        futures = {
+            pool.submit(_download, client, u, etags.get(_fetch_key(u, start, end))): u
+            for u in urls
+        }
         for fut in as_completed(futures):
             url = futures[fut]
             try:
@@ -147,7 +158,7 @@ def sync(
                     if etag:
                         cur.execute(
                             "INSERT OR REPLACE INTO fetch_log VALUES (?, ?, ?, now())",
-                            [SOURCE, url, etag],
+                            [SOURCE, _fetch_key(url, start, end), etag],
                         )
             except Exception as exc:  # noqa: BLE001 - one bad file must not stop the others
                 failed += 1

@@ -52,6 +52,20 @@ def test_list_urls_strips_bom_and_header():
     assert '"pollutants":["PM10"]' in body.replace(" ", "")
 
 
+def test_list_urls_unions_hour_and_day_without_duplicates():
+    F3 = "https://files.example/IT/c.parquet"
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if b'"aggregationType":"day"' in request.content.replace(b" ", b""):
+            return listing(F2, F3)
+        return listing(F1, F2)
+
+    with respx.mock:
+        respx.post(URLS).mock(side_effect=handler)
+        urls = eea.list_urls(httpx.Client(), "PM10", 1, START, END)
+    assert urls == [F1, F2, F3]
+
+
 def test_sync_same_etag_downloads_once(db, tmp_path, monkeypatch):
     setup(db, tmp_path, monkeypatch)
     data = parquet(3)
@@ -69,7 +83,10 @@ def test_sync_same_etag_downloads_once(db, tmp_path, monkeypatch):
         with httpx.Client() as c:
             assert eea.sync(db, c, "PM10", 1, START, END) == 1
             assert eea.sync(db, c, "PM10", 1, START, END) == 0
-    assert len(hits) == 1
+            assert len(hits) == 1
+            # a different (wider) range must download again
+            eea.sync(db, c, "PM10", 1, datetime(2025, 12, 1), END)
+    assert len(hits) == 2
     assert db.execute("SELECT count(*) FROM measurements_daily").fetchone()[0] == 1
 
 

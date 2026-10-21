@@ -36,6 +36,16 @@ def test_o3_max_8h_running_mean_crosses_midnight():
     assert out.loc[d1, "value"] < 150.0
 
 
+def test_o3_window_ending_at_midnight_belongs_to_that_day():
+    s = hours("2026-01-01", 72, 10.0)
+    s.loc["2026-01-02 17:00":"2026-01-03 00:00"] = 200.0  # 8 hours, last row 00:00 of d
+    out = daily_stat(s, "O3")
+    d, prev = pd.Timestamp("2026-01-03").date(), pd.Timestamp("2026-01-02").date()
+    assert out.loc[d, "value"] == 200.0
+    # day d-1 only has windows ending 00:00..23:00 of d-1: at most 7 high hours (17..23)
+    assert out.loc[prev, "value"] == (7 * 200.0 + 10.0) / 8
+
+
 def frame(rows):
     return pd.DataFrame(
         rows, columns=["Start", "Value", "AggType", "Validity", "Verification"]
