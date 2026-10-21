@@ -227,3 +227,32 @@ def test_no2_holiday_condition(db):
     hol = next(i for i in res["items"] if i["key"] == "holiday")
     assert hol["share"] == 1.0
     assert hol["forecast_date"] == "2026-10-24"  # Saturday
+
+
+def test_station_state_ignores_null_values(db):
+    add_station(db)
+    db.execute("INSERT INTO meta VALUES ('model_version', 'v1')")
+    add_meas(db, "S1", "PM10", TODAY - timedelta(days=30), 30)
+    add_meas(db, "S1", "PM10", TODAY - timedelta(days=1), None)
+    assert station_state(db, "S1", "PM10", TODAY) == "stale"
+
+
+def test_conditions_ignores_measurement_gaps(db):
+    """Events whose next 3 days are unmeasured must not count as non-improved."""
+    add_station(db)
+    n = 0
+    for y in (2021, 2022, 2023, 2024, 2025):
+        for off in range(0, 40, 6):
+            d = date(y, 10, 1) + timedelta(days=off)
+            add_meas(db, "S1", "PM10", d, 80)
+            if n % 2 == 0:  # improved with rain
+                add_meas(db, "S1", "PM10", d + timedelta(days=1), 30)
+                add_weather(db, "c1", d + timedelta(days=1), precip_sum=10.0)
+            # odd events: gap, no measurements; rainy weather present on event+1
+            else:
+                add_weather(db, "c1", d + timedelta(days=1), precip_sum=10.0)
+            n += 1
+    res = conditions(db, "S1", "PM10", TODAY)
+    # old logic: gap events non-improved with rain frequency 1.0 -> rain share 1.0 not > 1.0
+    assert res["status"] == "ok"
+    assert [i["key"] for i in res["items"]] == ["rain"]

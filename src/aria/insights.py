@@ -201,6 +201,10 @@ def conditions(con, station_id: str, pollutant: str, today: date) -> dict:
     )
     with np.errstate(invalid="ignore"):
         better = nxt <= limit  # NaN -> False
+    measured = ~np.isnan(nxt).all(axis=1)  # events with all next days missing are dropped
+    ev_dates, nxt, better = ev_dates[measured], nxt[measured], better[measured]
+    if len(ev_dates) == 0:
+        return insufficient
     improved = better.any(axis=1)
     first_k = better.argmax(axis=1) + 1
     comp = ev_dates + pd.to_timedelta(np.where(improved, first_k, 1), unit="D")
@@ -260,7 +264,8 @@ def station_state(
 ) -> Literal["ok", "stale", "no_model"]:
     """Why a station card may have no forecast: stale data or no trained model."""
     last = con.execute(
-        "SELECT MAX(date) FROM measurements_daily WHERE station_id = ? AND pollutant = ?",
+        "SELECT MAX(date) FROM measurements_daily WHERE station_id = ? AND pollutant = ? "
+        "AND value IS NOT NULL",
         [station_id, pollutant],
     ).fetchone()[0]
     if last is None or last < today - timedelta(days=RECENT_DAYS):
