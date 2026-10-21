@@ -28,8 +28,8 @@ def test_parse_metadata_keeps_italy_and_four_pollutants():
     assert len(points) == 5
     by_id = stations.set_index("station_id")
     assert by_id.loc["IT0001A", "active"]
-    assert not by_id.loc["IT1016A", "active"]  # one row has an end date
-    assert not by_id.loc["IT0003A", "active"]
+    assert by_id.loc["IT1016A", "active"]  # one closed + one open sampler
+    assert not by_id.loc["IT0003A", "active"]  # all samplers closed
     assert by_id.loc["IT1016A", "name"] == 'Forlì - Parco "Resistenza'
     assert by_id.loc["IT0001A", "lat"] == 45.5
 

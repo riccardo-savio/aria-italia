@@ -44,7 +44,11 @@ def test_shared_returns_same_connection_and_cursors_see_writes(tmp_path: Path):
         con = shared(path)
         assert shared(path) is con
         con.cursor().execute(f"INSERT OR REPLACE INTO measurements_daily VALUES {ROW}")
-        n = con.cursor().execute("SELECT count(*) FROM measurements_daily").fetchone()[0]
+        n = (
+            con.cursor()
+            .execute("SELECT count(*) FROM measurements_daily")
+            .fetchone()[0]
+        )
         assert n == 1
     finally:
         aria_db._shared.pop(path.resolve(), None)

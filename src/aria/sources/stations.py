@@ -55,7 +55,10 @@ def comune_key(name: str | None) -> str | None:
 
 
 def parse_metadata(csv_path: Path) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Return (stations, sampling_points) for Italy and the four pollutants."""
+    """Return (stations, sampling_points) for Italy and the four pollutants.
+
+    A station is active while at least one of its rows has no end date.
+    """
     raw = pd.read_csv(
         csv_path, usecols=list(_COLUMNS), dtype=str, keep_default_na=False
     ).rename(columns=_COLUMNS)
@@ -76,7 +79,7 @@ def parse_metadata(csv_path: Path) -> tuple[pd.DataFrame, pd.DataFrame]:
 
     grouped = raw.groupby("station_id", sort=True)
     stations = grouped[["name", "lat", "lon", "area", "type"]].first()
-    stations["active"] = ~grouped["ended"].any()
+    stations["active"] = ~grouped["ended"].all()
     return stations.reset_index(), points.reset_index(drop=True)
 
 
