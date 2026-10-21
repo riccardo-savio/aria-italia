@@ -71,3 +71,21 @@ def test_invalid_validity_is_dropped():
     out = from_parquet_frame(frame(rows), "PM10")
     assert out.loc[0, "value"] == 10.0
     assert not bool(out.loc[0, "verified"])
+
+
+def test_implausible_values_are_dropped_like_invalid_ones():
+    """Real EEA files carry -9999 sentinels and absurd spikes with Validity > 0."""
+    rows = [(f"2026-01-01 {h:02d}:00", "10.0", "hour", 1, 3) for h in range(24)]
+    rows[0] = ("2026-01-01 00:00", "-9999", "hour", 1, 3)
+    rows[1] = ("2026-01-01 01:00", "85789970.0", "hour", 1, 3)
+    rows[2] = ("2026-01-01 02:00", "-0.5", "hour", 1, 3)
+    out = from_parquet_frame(frame(rows), "PM10")
+    assert out.loc[0, "value"] == 10.0  # mean of the 21 plausible hours
+    rows = [("2026-01-02 00:00", "-9999", "day", 1, 1)]
+    assert from_parquet_frame(frame(rows), "PM10").empty
+
+
+def test_plausibility_bound_is_per_pollutant():
+    rows = [(f"2026-01-01 {h:02d}:00", "900.0", "hour", 1, 1) for h in range(24)]
+    assert from_parquet_frame(frame(rows), "PM10").loc[0, "value"] == 900.0
+    assert from_parquet_frame(frame(rows), "O3").empty

@@ -7,6 +7,10 @@ NO2_HOURLY_LIMIT = 200.0
 O3_WINDOW = 8
 O3_MIN_WINDOW_HOURS = 6
 _EMPTY = ["value", "hours_over"]
+# Upper bound for a single raw EEA value (hourly or daily, ug/m3). Real files carry
+# -9999 sentinels and spikes up to 1e14 with Validity > 0; verified data has its
+# 99.999th percentile well below these (PM10 ~820, PM2.5 ~700, NO2 ~210, O3 ~250).
+PLAUSIBLE_MAX = {"PM10": 2000.0, "PM2.5": 1500.0, "NO2": 1000.0, "O3": 800.0}
 
 
 def _empty() -> pd.DataFrame:
@@ -56,13 +60,18 @@ def _o3(hourly: pd.Series) -> pd.DataFrame:
 
 
 def from_parquet_frame(df: pd.DataFrame, pollutant: str) -> pd.DataFrame:
-    """Daily rows (date, value, hours_over, verified) from one sampling point's frame."""
+    """Daily rows (date, value, hours_over, verified) from one sampling point's frame.
+
+    Raw values that are invalid or outside ``[0, PLAUSIBLE_MAX]`` are dropped.
+    """
     cols = ["date", "value", "hours_over", "verified", "from_day_rows"]
-    df = df[df["Validity"] > 0]
+    value = df["Value"].astype(float)
+    df = df.assign(Value=value)[
+        (df["Validity"] > 0) & value.between(0, PLAUSIBLE_MAX[pollutant])
+    ]
     if df.empty:
         return pd.DataFrame(columns=cols)
     df = df.assign(
-        Value=df["Value"].astype(float),
         Start=pd.to_datetime(df["Start"]),
         ok=df["Verification"] == 1,
     )
