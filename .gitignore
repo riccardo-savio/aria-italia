@@ -168,3 +168,6 @@ _raw/
 _processed/
 scripts/tests/test_cross_validation.py
 scripts/tests/test_seasonality.py
+
+# Brainstorm mockups
+.superpowers/
