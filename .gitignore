@@ -171,3 +171,11 @@ scripts/tests/test_seasonality.py
 
 # Brainstorm mockups
 .superpowers/
+
+var/
+web/node_modules/
+web/dist/
+
+var/
+web/node_modules/
+web/dist/

@@ -50,7 +50,7 @@ meteo_codes = {
 def dw_ARPA_air_sensors():
     """Download air sensors data from ARPA Lombardia"""
 
-    client = Socrata("www.dati.lombardia.it", app_token="HgtqW8PtAIt17vyGLqsGoRyHx")
+    client = Socrata("www.dati.lombardia.it", app_token=os.environ.get("SOCRATA_APP_TOKEN"))
 
     print("Downloading air sensors data...")
 
@@ -68,7 +68,7 @@ def dw_ARPA_air_sensors():
 def dw_ARPA_meteo_sensors():
     """Download meteo sensors data from ARPA Lombardia"""
 
-    client = Socrata("www.dati.lombardia.it", app_token="HgtqW8PtAIt17vyGLqsGoRyHx")
+    client = Socrata("www.dati.lombardia.it", app_token=os.environ.get("SOCRATA_APP_TOKEN"))
 
     print("Downloading meteo sensors data...")
 
@@ -92,7 +92,7 @@ def dw_ARPA_pollutants():
      - Brera: 6057, 5551, 10320, 17122, 5531, 5725, 6956
     """
 
-    client = Socrata("www.dati.lombardia.it", app_token="HgtqW8PtAIt17vyGLqsGoRyHx")
+    client = Socrata("www.dati.lombardia.it", app_token=os.environ.get("SOCRATA_APP_TOKEN"))
 
     print("Downloading pollutants data...")
 
@@ -139,7 +139,7 @@ def dw_ARPA_meteo():
     - Brera: 6174, 19007, 19373, 5897
     """
 
-    client = Socrata("www.dati.lombardia.it", app_token="HgtqW8PtAIt17vyGLqsGoRyHx")
+    client = Socrata("www.dati.lombardia.it", app_token=os.environ.get("SOCRATA_APP_TOKEN"))
 
     print("Downloading meteo data...")
 
