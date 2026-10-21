@@ -13,6 +13,10 @@ WEATHER_START = date(2021, 1, 1)
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
+def repo_root() -> Path:
+    return _REPO_ROOT
+
+
 def data_dir() -> Path:
     """Data directory (``ARIA_DATA_DIR`` or ``<repo>/var``), created if missing."""
     path = Path(os.environ.get("ARIA_DATA_DIR") or _REPO_ROOT / "var")
