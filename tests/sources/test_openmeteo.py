@@ -64,7 +64,9 @@ def test_other_http_errors_propagate(db):
 
 
 def test_hourly_to_daily_values():
-    df = pd.DataFrame(_hourly("2026-01-01", temperature_2m=[float(h) for h in range(24)]))
+    df = pd.DataFrame(
+        _hourly("2026-01-01", temperature_2m=[float(h) for h in range(24)])
+    )
     df["boundary_layer_height"] = [100.0 + h for h in range(24)]
     df["wind_speed_10m"] = [1.0] * 12 + [3.0] * 12
     out = om.hourly_to_daily(df)
@@ -120,7 +122,11 @@ def test_multi_cell_list_response_mapped_by_position(db):
         om.fetch_recent_and_forecast(
             db, client, om.Budget(db), [("a", 45.0, 9.0), ("b", 46.0, 10.0)]
         )
-    got = dict(db.execute("SELECT cell_id, max(temp_mean) FROM weather_daily GROUP BY 1").fetchall())
+    got = dict(
+        db.execute(
+            "SELECT cell_id, max(temp_mean) FROM weather_daily GROUP BY 1"
+        ).fetchall()
+    )
     assert got == {"a": 1.0, "b": 2.0}
 
 
@@ -133,14 +139,23 @@ def test_fetch_history_chunks_by_year_and_keeps_progress(db):
     route = respx.get(ARCHIVE).mock(side_effect=handler)
     with httpx.Client() as client:
         n = om.fetch_history(
-            db, client, om.Budget(db), [("a", 45.0, 9.0)], date(2024, 12, 31), date(2025, 1, 1)
+            db,
+            client,
+            om.Budget(db),
+            [("a", 45.0, 9.0)],
+            date(2024, 12, 31),
+            date(2025, 1, 1),
         )
     assert route.call_count == 2 and n == 2
-    assert db.execute("SELECT count(*) FROM weather_daily WHERE NOT is_forecast").fetchone() == (2,)
+    assert db.execute(
+        "SELECT count(*) FROM weather_daily WHERE NOT is_forecast"
+    ).fetchone() == (2,)
 
     # budget exhaustion stops before the call but keeps written rows
     db.execute("DELETE FROM weather_daily")
-    budget = om.Budget(db, daily_limit=3)  # 2 units already used today: one more request fits
+    budget = om.Budget(
+        db, daily_limit=3
+    )  # 2 units already used today: one more request fits
     route.reset()
     with httpx.Client() as client, pytest.raises(om.QuotaExceeded):
         om.fetch_history(
@@ -157,7 +172,9 @@ def test_fetch_cams_daily_mean_for_pm10():
         + [f"2026-10-22T{h:02d}:00" for h in range(5)],
         "pm10": [10.0, 30.0] * 12 + [99.0] * 5,
     }
-    route = respx.get(AIR).mock(return_value=httpx.Response(200, json={"hourly": hourly}))
+    route = respx.get(AIR).mock(
+        return_value=httpx.Response(200, json={"hourly": hourly})
+    )
     with httpx.Client() as client:
         out = om.fetch_cams(client, 45.46, 9.19, "PM10")
     assert out == [{"date": "2026-10-21", "value": 20.0}]  # 22nd has only 5 hours

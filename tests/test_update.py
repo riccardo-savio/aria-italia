@@ -195,3 +195,48 @@ def test_last_update_loaded_from_meta(tmp_path):
     con.execute("INSERT INTO meta VALUES ('last_update', '2026-10-20T08:00:00')")
     up = Updater(tmp_path / "m.duckdb", httpx.Client, lambda c: 0)
     assert up.status().last_update == datetime(2026, 10, 20, 8, 0)
+
+
+def test_partial_file_errors_still_refresh_last_update(env, monkeypatch):
+    updater, con, _ = env
+
+    def sync(con, client, pol, ds, start, end, on_error=None, **kw):
+        on_error("http://x/f.parquet", RuntimeError("bad"))
+        return 0
+
+    monkeypatch.setattr("aria.update.eea.sync", sync)
+    updater.run_once()
+    st = updater.status()
+    assert st.state == "error"
+    assert st.last_update is not None
+    row = con.execute("SELECT value FROM meta WHERE key='last_update'").fetchone()
+    assert row is not None
+
+
+def test_stopped_run_keeps_last_update(env, monkeypatch):
+    updater, con, _ = env
+    con.execute("INSERT INTO meta VALUES ('last_update', '2026-10-20T08:00:00')")
+    updater._status.last_update = datetime(2026, 10, 20, 8, 0)
+
+    def sync(con, client, pol, ds, start, end, **kw):
+        updater.stop()
+        return 0
+
+    monkeypatch.setattr("aria.update.eea.sync", sync)
+    updater.run_once()
+    assert updater.status().last_update == datetime(2026, 10, 20, 8, 0)
+    row = con.execute("SELECT value FROM meta WHERE key='last_update'").fetchone()
+    assert row == ("2026-10-20T08:00:00",)
+
+
+def test_client_factory_failure_ends_in_error(env):
+    updater, _, _ = env
+
+    def bad():
+        raise RuntimeError("no client")
+
+    updater.client_factory = bad
+    updater.run_once()
+    st = updater.status()
+    assert st.state == "error"
+    assert "no client" in st.message

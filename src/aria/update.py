@@ -1,5 +1,6 @@
 """Launch-time update orchestrator: incremental fetch, resumable backfill, status."""
 
+import logging
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass, replace
@@ -14,6 +15,7 @@ from aria import db
 from aria.config import HISTORY_START, POLLUTANTS, WEATHER_START
 from aria.sources import eea, openmeteo, stations
 
+log = logging.getLogger(__name__)
 N_STEPS = 6
 STATIONS_MAX_AGE = timedelta(days=30)
 WEATHER_LAG_DAYS = 7  # archive data lag: newer days would come back all-NULL
@@ -84,9 +86,11 @@ class Updater:
         self._errors = []
         self._quota_hit = False
         self._set(state="updating", step="Avvio", progress=0.0, message=None)
-        con = db.shared(self.db_path).cursor()
-        client = self.client_factory()
+        con = None
+        client = None
         try:
+            con = db.shared(self.db_path).cursor()
+            client = self.client_factory()
             steps = [
                 ("Aggiorno anagrafica stazioni", self._stations),
                 ("Scarico misure EEA", self._eea),
@@ -103,13 +107,16 @@ class Updater:
                     fn(con, client)
                 except httpx.HTTPError as exc:
                     self._errors.append(self._network_message(label, exc))
-            self._finish(con)
         except Exception as exc:  # noqa: BLE001 - never leave the status stuck on "updating"
             self._errors.append(f"Aggiornamento non riuscito: {exc}")
-            self._finish(con)
         finally:
-            client.close()
-            con.close()
+            try:
+                self._finish(con)
+            finally:
+                if client is not None:
+                    client.close()
+                if con is not None:
+                    con.close()
 
     # -- status helpers ---------------------------------------------------
 
@@ -125,8 +132,20 @@ class Updater:
         }.get(label, "Open-Meteo non raggiungibile")
         return f"{source} ({exc.__class__.__name__})"
 
-    def _finish(self, con: duckdb.DuckDBPyConnection) -> None:
+    def _finish(self, con: duckdb.DuckDBPyConnection | None) -> None:
         errors = self._errors
+        stopped = self._stop.is_set()
+        fields: dict = {}
+        if not stopped and con is not None:
+            now = datetime.now()
+            try:
+                con.execute(
+                    "INSERT OR REPLACE INTO meta VALUES ('last_update', ?)",
+                    [now.isoformat()],
+                )
+                fields["last_update"] = now
+            except Exception as exc:  # noqa: BLE001
+                errors.append(f"Aggiornamento non riuscito: {exc}")
         if errors:
             message = errors[0]
             if len(errors) > 1:
@@ -136,24 +155,20 @@ class Updater:
                 step="Terminato con errori",
                 progress=1.0,
                 message=message,
+                **fields,
             )
-            return
-        if self._stop.is_set():
+        elif stopped:
             self._set(
                 state="idle", step="", progress=None, message="Aggiornamento interrotto"
             )
-            return
-        now = datetime.now()
-        con.execute(
-            "INSERT OR REPLACE INTO meta VALUES ('last_update', ?)", [now.isoformat()]
-        )
-        self._set(
-            state="done",
-            step="Aggiornato",
-            progress=1.0,
-            message=QUOTA_MESSAGE if self._quota_hit else None,
-            last_update=now,
-        )
+        else:
+            self._set(
+                state="done",
+                step="Aggiornato",
+                progress=1.0,
+                message=QUOTA_MESSAGE if self._quota_hit else None,
+                **fields,
+            )
 
     # -- steps ------------------------------------------------------------
 
@@ -190,6 +205,7 @@ class Updater:
                 self._set(progress=(self._idx + done / total) / N_STEPS)
 
         def on_error(url: str, exc: Exception) -> None:
+            log.warning("EEA file %s failed: %r", url, exc)
             errors.append(url)
 
         eea.sync(

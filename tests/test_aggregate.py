@@ -62,8 +62,10 @@ def test_pm_day_rows_win_over_hourly_rows():
 
 
 def test_invalid_validity_is_dropped():
-    rows = [(f"2026-01-01 {h:02d}:00", "10.0", "hour", 1 if h < 17 else -1, 3)
-            for h in range(24)]
+    rows = [
+        (f"2026-01-01 {h:02d}:00", "10.0", "hour", 1 if h < 17 else -1, 3)
+        for h in range(24)
+    ]
     assert from_parquet_frame(frame(rows), "PM10").empty
     rows = [(f"2026-01-01 {h:02d}:00", "10.0", "hour", 1, 3) for h in range(24)]
     out = from_parquet_frame(frame(rows), "PM10")

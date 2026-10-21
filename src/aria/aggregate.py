@@ -43,7 +43,9 @@ def daily_stat(hourly: pd.Series, pollutant: str) -> pd.DataFrame:
 
 def _o3(hourly: pd.Series) -> pd.DataFrame:
     full = hourly.reindex(
-        pd.date_range(hourly.index.min().floor("D"), hourly.index.max().ceil("h"), freq="h")
+        pd.date_range(
+            hourly.index.min().floor("D"), hourly.index.max().ceil("h"), freq="h"
+        )
     )
     means = full.rolling(O3_WINDOW, min_periods=O3_MIN_WINDOW_HOURS).mean().dropna()
     grouped = means.groupby(means.index.date)

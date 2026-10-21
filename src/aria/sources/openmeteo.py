@@ -26,7 +26,15 @@ HOURLY_VARS = (
 CAMS_VARS = {"PM10": "pm10", "PM2.5": "pm2_5", "NO2": "nitrogen_dioxide", "O3": "ozone"}
 TIMEZONE = "Etc/GMT-1"
 _UTC1 = timezone(timedelta(hours=1))
-_COLS = ["temp_mean", "temp_max", "precip_sum", "wind_mean", "rh_mean", "blh_max", "cloud_mean"]
+_COLS = [
+    "temp_mean",
+    "temp_max",
+    "precip_sum",
+    "wind_mean",
+    "rh_mean",
+    "blh_max",
+    "cloud_mean",
+]
 
 _UPSERT = """
 INSERT INTO weather_daily
@@ -62,7 +70,9 @@ class Budget:
         self.daily_limit = daily_limit
 
     def _used(self) -> float:
-        row = self.con.execute("SELECT units FROM quota WHERE day = ?", [today()]).fetchone()
+        row = self.con.execute(
+            "SELECT units FROM quota WHERE day = ?", [today()]
+        ).fetchone()
         return row[0] if row else 0.0
 
     def remaining(self) -> float:

@@ -16,7 +16,9 @@ SP = "IT/SPO.IT0001A_5_BETA_2000-01-01_00:00:00"
 START, END = datetime(2026, 1, 1), datetime(2026, 1, 2)
 
 
-def parquet(verification: int, value: str = "30.0", sp: str = SP, day: str = "2026-01-01"):
+def parquet(
+    verification: int, value: str = "30.0", sp: str = SP, day: str = "2026-01-01"
+):
     starts = pd.date_range(f"{day} 00:00", periods=24, freq="h")
     df = pd.DataFrame(
         {
@@ -37,7 +39,9 @@ def parquet(verification: int, value: str = "30.0", sp: str = SP, day: str = "20
 
 
 def listing(*urls: str) -> httpx.Response:
-    return httpx.Response(200, content=("﻿ParquetFileUrl\n" + "\n".join(urls) + "\n").encode())
+    return httpx.Response(
+        200, content=("﻿ParquetFileUrl\n" + "\n".join(urls) + "\n").encode()
+    )
 
 
 def setup(db, tmp_path, monkeypatch):
@@ -96,12 +100,16 @@ def test_unverified_never_overwrites_verified(db, tmp_path, monkeypatch):
     setup(db, tmp_path, monkeypatch)
     with respx.mock:
         respx.post(URLS).mock(return_value=listing(F1))
-        route = respx.get(F1).mock(return_value=httpx.Response(200, content=parquet(1, "20.0")))
+        route = respx.get(F1).mock(
+            return_value=httpx.Response(200, content=parquet(1, "20.0"))
+        )
         with httpx.Client() as c:
             eea.sync(db, c, "PM10", 2, START, END)
             route.mock(return_value=httpx.Response(200, content=parquet(3, "99.0")))
             eea.sync(db, c, "PM10", 1, START, END)
-    value, verified = db.execute("SELECT value, verified FROM measurements_daily").fetchone()
+    value, verified = db.execute(
+        "SELECT value, verified FROM measurements_daily"
+    ).fetchone()
     assert (value, verified) == (20.0, True)
 
 
@@ -109,12 +117,17 @@ def test_verified_replaces_unverified(db, tmp_path, monkeypatch):
     setup(db, tmp_path, monkeypatch)
     with respx.mock:
         respx.post(URLS).mock(return_value=listing(F1))
-        route = respx.get(F1).mock(return_value=httpx.Response(200, content=parquet(3, "99.0")))
+        route = respx.get(F1).mock(
+            return_value=httpx.Response(200, content=parquet(3, "99.0"))
+        )
         with httpx.Client() as c:
             eea.sync(db, c, "PM10", 1, START, END)
             route.mock(return_value=httpx.Response(200, content=parquet(1, "20.0")))
             eea.sync(db, c, "PM10", 2, START, END)
-    assert db.execute("SELECT value, verified FROM measurements_daily").fetchone() == (20.0, True)
+    assert db.execute("SELECT value, verified FROM measurements_daily").fetchone() == (
+        20.0,
+        True,
+    )
 
 
 def test_http_500_is_reported_and_others_continue(db, tmp_path, monkeypatch):
@@ -125,7 +138,9 @@ def test_http_500_is_reported_and_others_continue(db, tmp_path, monkeypatch):
         respx.get(F1).mock(return_value=httpx.Response(500))
         respx.get(F2).mock(return_value=httpx.Response(200, content=parquet(3)))
         with httpx.Client() as c:
-            n = eea.sync(db, c, "PM10", 1, START, END, on_error=lambda u, e: errors.append(u))
+            n = eea.sync(
+                db, c, "PM10", 1, START, END, on_error=lambda u, e: errors.append(u)
+            )
     assert n == 1
     assert errors == [F1]
 
@@ -134,7 +149,9 @@ def test_rows_outside_range_and_unknown_points_are_skipped(db, tmp_path, monkeyp
     setup(db, tmp_path, monkeypatch)
     with respx.mock:
         respx.post(URLS).mock(return_value=listing(F1, F2))
-        respx.get(F1).mock(return_value=httpx.Response(200, content=parquet(3, day="2025-12-01")))
+        respx.get(F1).mock(
+            return_value=httpx.Response(200, content=parquet(3, day="2025-12-01"))
+        )
         respx.get(F2).mock(
             return_value=httpx.Response(200, content=parquet(3, sp="IT/SPO.UNKNOWN"))
         )
@@ -147,8 +164,12 @@ def test_day_sampler_wins_over_hourly_regardless_of_file_order():
     d = pd.Timestamp("2026-01-01")
     day_rows = pd.DataFrame(
         {
-            "Samplingpoint": day_sp, "Start": [d], "Value": pd.Series(["10.0"], dtype=object),
-            "AggType": "day", "Validity": 1, "Verification": 3,
+            "Samplingpoint": day_sp,
+            "Start": [d],
+            "Value": pd.Series(["10.0"], dtype=object),
+            "AggType": "day",
+            "Validity": 1,
+            "Verification": 3,
         }
     )
     hour_rows = pd.read_parquet(io.BytesIO(parquet(3, "90.0", sp=hour_sp)))

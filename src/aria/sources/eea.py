@@ -17,10 +17,18 @@ from aria.config import EEA_CODES, cache_dir
 
 log = logging.getLogger(__name__)
 
-URLS_ENDPOINT = "https://eeadmz1-downloads-api-appservice.azurewebsites.net/ParquetFile/urls"
+URLS_ENDPOINT = (
+    "https://eeadmz1-downloads-api-appservice.azurewebsites.net/ParquetFile/urls"
+)
 SOURCE = "eea"
 _ROW_COLS = [
-    "station_id", "pollutant", "date", "value", "hours_over", "verified", "from_day_rows"
+    "station_id",
+    "pollutant",
+    "date",
+    "value",
+    "hours_over",
+    "verified",
+    "from_day_rows",
 ]
 _TS = "%Y-%m-%dT%H:%M:%SZ"
 
@@ -150,7 +158,9 @@ def sync(
         ).fetchall()
     )
     etags = dict(
-        cur.execute("SELECT key, etag FROM fetch_log WHERE source = ?", [SOURCE]).fetchall()
+        cur.execute(
+            "SELECT key, etag FROM fetch_log WHERE source = ?", [SOURCE]
+        ).fetchall()
     )
     unknown_total = failed = done = 0
     collected: list[pd.DataFrame] = []
@@ -165,7 +175,9 @@ def sync(
             try:
                 path, etag = fut.result()
                 if path is not None:
-                    rows, unknown = _rows_from_file(path, pollutant, mapping, start, end)
+                    rows, unknown = _rows_from_file(
+                        path, pollutant, mapping, start, end
+                    )
                     unknown_total += unknown
                     if not rows.empty:
                         collected.append(rows)
