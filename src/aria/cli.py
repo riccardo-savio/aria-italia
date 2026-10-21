@@ -75,13 +75,13 @@ def _open_when_ready(port: int) -> None:
     webbrowser.open(f"http://127.0.0.1:{port}/")
 
 
-def _post_update(updater: Updater, path: Path) -> None:
-    while updater.status().state == "updating":
-        time.sleep(2)
+def _update_then_train(updater: Updater, path: Path) -> None:
+    """Background job for ``aria run``: update first, then auto-train if due."""
     try:
+        updater.run_once()
         maybe_autotrain(db.shared(path).cursor())
-    except Exception as exc:  # noqa: BLE001 - keep the app alive; training can be run manually
-        print(f"Addestramento automatico fallito: {exc}", file=sys.stderr, flush=True)
+    except Exception as exc:  # noqa: BLE001 - keep the app alive; train can be run manually
+        print(f"Aggiornamento o addestramento automatico fallito: {exc}", file=sys.stderr, flush=True)
 
 
 def _run(args: argparse.Namespace) -> int:
@@ -97,8 +97,7 @@ def _run(args: argparse.Namespace) -> int:
         uvicorn.Config(app, host="127.0.0.1", port=args.port, log_level="warning")
     )
     if not args.no_update:
-        updater.start()
-        threading.Thread(target=_post_update, args=(updater, path), daemon=True).start()
+        threading.Thread(target=_update_then_train, args=(updater, path), daemon=True).start()
     if not args.no_browser:
         threading.Thread(target=_open_when_ready, args=(args.port,), daemon=True).start()
     try:
@@ -126,6 +125,10 @@ def _update(args: argparse.Namespace) -> int:
     thread.start()
     try:
         updater.run_once()
+    except KeyboardInterrupt:
+        updater.stop()
+        print("Aggiornamento interrotto")
+        return 0
     finally:
         done.set()
         thread.join()

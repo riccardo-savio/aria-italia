@@ -59,10 +59,11 @@ def test_subcommands_dispatch(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(cli.webbrowser, "open", lambda url: calls.setdefault("url", url))
     monkeypatch.setattr(cli, "maybe_autotrain", lambda con: False)
     monkeypatch.setattr(cli, "_open_when_ready", lambda port: None)
-
-    assert cli.main(["run", "--port", "9000", "--no-browser"]) == 0
+    with monkeypatch.context() as m:
+        _sync_threads(m)
+        assert cli.main(["run", "--port", "9000", "--no-browser"]) == 0
     assert calls["port"] == 9000 and calls["host"] == "127.0.0.1"
-    assert calls["ran"] and calls["started"] and calls["stopped"]
+    assert calls["ran"] and calls["run_once"] and calls["stopped"]
 
     assert cli.main(["update"]) == 0
     assert calls["run_once"]
@@ -78,6 +79,70 @@ def test_subcommands_dispatch(tmp_path, monkeypatch, capsys):
     assert seen["year"] == 2024
     assert seen["path"].name == "backtest-2024.md"
     assert "backtest-2024.md" in capsys.readouterr().out
+
+
+def _sync_threads(monkeypatch):
+    class SyncThread:
+        def __init__(self, target=None, args=(), daemon=None):
+            self.target, self.args = target, args
+
+        def start(self):
+            self.target(*self.args)
+
+    monkeypatch.setattr(cli.threading, "Thread", SyncThread)
+
+
+def test_run_updates_then_autotrains(tmp_path, monkeypatch):
+    dist = tmp_path / "dist"
+    dist.mkdir()
+    (dist / "index.html").write_text("x")
+    monkeypatch.setattr(cli, "web_dist", lambda: dist)
+    order = []
+
+    class FakeServer:
+        def __init__(self, config):
+            pass
+
+        def run(self):
+            pass
+
+    class FakeUpdater:
+        def __init__(self, *a, **k):
+            pass
+
+        def run_once(self):
+            order.append("run_once")
+
+        def stop(self):
+            pass
+
+    monkeypatch.setattr(cli.uvicorn, "Server", FakeServer)
+    monkeypatch.setattr(cli, "Updater", FakeUpdater)
+    monkeypatch.setattr(cli, "maybe_autotrain", lambda con: order.append("autotrain"))
+    _sync_threads(monkeypatch)
+    assert cli.main(["run", "--no-browser"]) == 0
+    assert order == ["run_once", "autotrain"]
+
+
+def test_update_ctrl_c_stops_and_exits_0(monkeypatch, capsys):
+    stopped = []
+
+    class FakeUpdater:
+        def __init__(self, *a, **k):
+            pass
+
+        def run_once(self):
+            raise KeyboardInterrupt
+
+        def status(self):
+            raise AssertionError
+
+        def stop(self):
+            stopped.append(1)
+
+    monkeypatch.setattr(cli, "Updater", FakeUpdater)
+    assert cli.main(["update"]) == 0
+    assert stopped and "Aggiornamento interrotto" in capsys.readouterr().out
 
 
 def test_run_no_update_skips_updater(tmp_path, monkeypatch):
