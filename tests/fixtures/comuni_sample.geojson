@@ -1,0 +1,6 @@
+{"type":"FeatureCollection","features":[
+{"type":"Feature","properties":{"name":"Milano","prov_acr":"MI","prov_name":"Milano","reg_name":"Lombardia","com_istat_code":"015146"},
+ "geometry":{"type":"Polygon","coordinates":[[[9.0,45.4],[9.3,45.4],[9.3,45.6],[9.0,45.6],[9.0,45.4]]]}},
+{"type":"Feature","properties":{"name":"Forlì","prov_acr":"FC","prov_name":"Forlì-Cesena","reg_name":"Emilia-Romagna","com_istat_code":"040012"},
+ "geometry":{"type":"Polygon","coordinates":[[[12.0,44.2],[12.1,44.2],[12.1,44.3],[12.0,44.3],[12.0,44.2]]]}}
+]}

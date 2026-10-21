@@ -1,0 +1,8 @@
+"Country","Air Quality Station EoI Code","Air Quality Station Name","Sampling Point Id","Air Pollutant","Longitude","Latitude","Air Quality Station Area","Air Quality Station Type","Operational Activity End","Timezone"
+"Italy","IT0001A","Milano - Senato","SPO.IT0001A_5_BETA_2000-01-01_00:00:00","PM10","9.2","45.5","urban","background","","UTC+01"
+"Italy","IT0001A","Milano - Senato","SPO.IT0001A_8_chemi_2000-01-01_00:00:00","NO2","9.2","45.5","urban","background","","UTC+01"
+"Italy","IT0001A","Milano - Senato","SPO.IT0001A_1_chemi_2000-01-01_00:00:00","SO2","9.2","45.5","urban","background","","UTC+01"
+"Italy","IT1016A","Forlì - Parco ""Resistenza""","SPO.IT1016A_8_chemi_2005-03-01_00:00:00","NO2","12.1126","44.25","suburban","traffic","","UTC+01"
+"Italy","IT1016A","Forlì - Parco ""Resistenza""","SPO.IT1016A_7_chemi_2005-03-01_00:00:00","O3","12.1126","44.25","suburban","traffic","2020-01-01 00:00:00","UTC+01"
+"Italy","IT0003A","Lontana","SPO.IT0003A_6001_chemi_2010-01-01_00:00:00","PM2.5","15.0","40.0","rural","background","2019-12-31 00:00:00","UTC+01"
+"Germany","DE0001A","Berlin","SPO.DE0001A_5_BETA_2000-01-01_00:00:00","PM10","13.4","52.5","urban","traffic","","UTC+01"
