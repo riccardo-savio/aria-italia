@@ -62,6 +62,8 @@ export function initSearch(input: HTMLInputElement, onPick: (hit: SearchHit) => 
   const pick = (hit: SearchHit) => {
     searcher.cancel();
     pendingEnter = false;
+    hits = [];
+    active = -1;
     input.value = hit.label;
     close();
     onPick(hit);
@@ -106,10 +108,12 @@ export function initSearch(input: HTMLInputElement, onPick: (hit: SearchHit) => 
     if (e.key === "Escape") {
       searcher.cancel();
       pendingEnter = false;
+      hits = [];
+      active = -1;
       close();
       return;
     }
-    if (hits.length === 0) {
+    if (box.hidden || hits.length === 0) {
       // Enter while results are stale: pick the first result once it arrives
       if (e.key === "Enter" && input.value.trim() !== "") {
         e.preventDefault();
@@ -128,6 +132,9 @@ export function initSearch(input: HTMLInputElement, onPick: (hit: SearchHit) => 
     }
   });
   document.addEventListener("mousedown", (e) => {
-    if (!input.parentElement!.contains(e.target as Node)) close();
+    if (input.parentElement!.contains(e.target as Node)) return;
+    hits = [];
+    active = -1;
+    close();
   });
 }
