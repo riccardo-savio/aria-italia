@@ -6,6 +6,7 @@ import httpx
 import pytest
 
 from aria import db
+from aria.config import HISTORY_START
 from aria.sources import openmeteo
 from aria.update import Updater
 
@@ -105,26 +106,34 @@ def test_per_file_errors_make_error_state_and_year_not_logged(env, monkeypatch):
     )
 
 
-def test_backfill_resumes_newest_year_first(env, monkeypatch):
+def test_backfill_one_full_range_sync_per_pollutant_and_resumes(env, monkeypatch):
+    """E1a files hold a sampling point's whole history: one sync per pollutant
+    over HISTORY_START..Dec 31 of last year, resumable per pollutant."""
     updater, con, calls = env
     last = openmeteo.today().year - 1
+    ranges = []
 
     def sync(con, client, pol, ds, start, end, **kw):
         calls["sync"].append((pol, ds, start.year))
-        if ds == 2 and pol == "O3" and start.year == last:
-            updater.stop()  # simulate Ctrl-C right after the newest year completes
+        if ds == 2:
+            ranges.append((start, end))
+            if pol == "PM2.5":
+                updater.stop()  # simulate Ctrl-C right after the second pollutant
         return 0
 
     monkeypatch.setattr("aria.update.eea.sync", sync)
     updater.run_once()
     assert updater.status().state == "idle"
-    first = [c for c in calls["sync"] if c[1] == 2]
-    assert {y for _, _, y in first} == {last}
+    first = [c[0] for c in calls["sync"] if c[1] == 2]
+    assert first == ["PM10", "PM2.5"]
+    assert set(ranges) == {
+        (datetime(HISTORY_START.year, 1, 1), datetime(last, 12, 31, 23, 59, 59))
+    }
     assert (
         con.execute(
             "SELECT count(*) FROM fetch_log WHERE source='backfill'"
         ).fetchone()[0]
-        == 4
+        == 2
     )
 
     calls["sync"].clear()
@@ -135,9 +144,8 @@ def test_backfill_resumes_newest_year_first(env, monkeypatch):
         ),
     )
     updater.run_once()
-    second = [c for c in calls["sync"] if c[1] == 2]
-    assert second[0][2] == last - 1
-    assert all(y != last for _, _, y in second)
+    second = [c[0] for c in calls["sync"] if c[1] == 2]
+    assert second == ["NO2", "O3"]
     assert con.execute(
         "SELECT value FROM meta WHERE key='eea_backfill_done'"
     ).fetchone() == ("1",)

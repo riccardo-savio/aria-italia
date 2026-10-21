@@ -250,36 +250,36 @@ class Updater:
         client: httpx.Client,
         file_errors: list[str],
     ) -> None:
+        """Verified E1a history, one sync per pollutant over the full range.
+
+        An E1a file holds a sampling point's whole history and the URL listing
+        is the same for every year, so per-year syncs would download each file
+        once per year. Resumable per pollutant.
+        """
         done = {
             k
             for (k,) in con.execute(
                 "SELECT key FROM fetch_log WHERE source = 'backfill'"
             ).fetchall()
         }
-        for year in range(openmeteo.today().year - 1, HISTORY_START.year - 1, -1):
-            for pollutant in POLLUTANTS:
-                key = f"e1a:{pollutant}:{year}"
-                if key in done:
-                    continue
-                if self._stop.is_set():
-                    return
-                before = len(file_errors)
-                self._sync(
-                    con, client, pollutant, 2,
-                    datetime(year, 1, 1), datetime(year, 12, 31, 23, 59, 59),
-                    file_errors,
-                )  # fmt: skip
-                if len(file_errors) == before:  # failed files are retried next launch
-                    con.execute(
-                        "INSERT OR REPLACE INTO fetch_log VALUES ('backfill', ?, NULL, ?)",
-                        [key, datetime.now()],
-                    )
-                    done.add(key)
-        if all(
-            f"e1a:{p}:{y}" in done
-            for p in POLLUTANTS
-            for y in range(HISTORY_START.year, openmeteo.today().year)
-        ):
+        last = openmeteo.today().year - 1
+        start = datetime(HISTORY_START.year, 1, 1)
+        end = datetime(last, 12, 31, 23, 59, 59)
+        for pollutant in POLLUTANTS:
+            key = f"e1a:{pollutant}"
+            if key in done:
+                continue
+            if self._stop.is_set():
+                return
+            before = len(file_errors)
+            self._sync(con, client, pollutant, 2, start, end, file_errors)
+            if len(file_errors) == before:  # failed files are retried next launch
+                con.execute(
+                    "INSERT OR REPLACE INTO fetch_log VALUES ('backfill', ?, NULL, ?)",
+                    [key, datetime.now()],
+                )
+                done.add(key)
+        if all(f"e1a:{p}" in done for p in POLLUTANTS):
             self._set_meta(con, "eea_backfill_done", "1")
 
     def _cells(self, con: duckdb.DuckDBPyConnection) -> list[tuple[str, float, float]]:
