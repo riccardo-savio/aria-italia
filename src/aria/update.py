@@ -1,6 +1,5 @@
 """Launch-time update orchestrator: incremental fetch, resumable backfill, status."""
 
-import logging
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass, replace
@@ -15,7 +14,6 @@ from aria import db
 from aria.config import HISTORY_START, POLLUTANTS, WEATHER_START
 from aria.sources import eea, openmeteo, stations
 
-log = logging.getLogger(__name__)
 N_STEPS = 6
 STATIONS_MAX_AGE = timedelta(days=30)
 WEATHER_LAG_DAYS = 7  # archive data lag: newer days would come back all-NULL
@@ -85,6 +83,7 @@ class Updater:
         self._stop.clear()
         self._errors = []
         self._quota_hit = False
+        self._ran = 0  # steps that actually ran to completion
         self._set(state="updating", step="Avvio", progress=0.0, message=None)
         con = None
         client = None
@@ -104,7 +103,8 @@ class Updater:
                 self._set(step=label, progress=idx / N_STEPS)
                 self._idx = idx
                 try:
-                    fn(con, client)
+                    if fn(con, client) is not False:
+                        self._ran += 1
                 except httpx.HTTPError as exc:
                     self._errors.append(self._network_message(label, exc))
         except Exception as exc:  # noqa: BLE001 - never leave the status stuck on "updating"
@@ -136,7 +136,7 @@ class Updater:
         errors = self._errors
         stopped = self._stop.is_set()
         fields: dict = {}
-        if not stopped and con is not None:
+        if not stopped and con is not None and self._ran > 0:
             now = datetime.now()
             try:
                 con.execute(
@@ -186,9 +186,11 @@ class Updater:
             stamp is None
             or datetime.now() - datetime.fromisoformat(stamp) > STATIONS_MAX_AGE
         )
-        if empty or stale:
-            stations.refresh_stations(con, client)
-            self._set_meta(con, "stations_refreshed_at", datetime.now().isoformat())
+        if not (empty or stale):
+            return False
+        stations.refresh_stations(con, client)
+        self._set_meta(con, "stations_refreshed_at", datetime.now().isoformat())
+        return True
 
     def _sync(
         self,
@@ -205,7 +207,6 @@ class Updater:
                 self._set(progress=(self._idx + done / total) / N_STEPS)
 
         def on_error(url: str, exc: Exception) -> None:
-            log.warning("EEA file %s failed: %r", url, exc)
             errors.append(url)
 
         eea.sync(
@@ -292,7 +293,7 @@ class Updater:
     ) -> None:
         cells = self._cells(con)
         if not cells:
-            return
+            return False
         try:
             openmeteo.fetch_recent_and_forecast(
                 con, client, openmeteo.Budget(con), cells
@@ -305,7 +306,7 @@ class Updater:
     ) -> None:
         cells = self._cells(con)
         if not cells or self._quota_hit:
-            return
+            return False
         budget = openmeteo.Budget(con)
         limit = openmeteo.today() - timedelta(days=WEATHER_LAG_DAYS)
         for year in range(openmeteo.today().year, WEATHER_START.year - 1, -1):
@@ -334,5 +335,5 @@ class Updater:
 
     def _predict(self, con: duckdb.DuckDBPyConnection, client: httpx.Client) -> None:
         if self._meta(con, "model_version") is None:
-            return
+            return False
         self.predict(con)
