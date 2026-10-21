@@ -1,5 +1,5 @@
 import threading
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import httpx
@@ -313,3 +313,28 @@ def test_keyboard_interrupt_is_a_stop_not_a_fresh_update(env, monkeypatch):
         con.execute("SELECT count(*) FROM meta WHERE key='last_update'").fetchone()[0]
         == 0
     )
+
+
+def test_first_e2a_sync_covers_the_current_year(env, monkeypatch):
+    """E1a history ends on Dec 31 of last year; E2a files hold the current year,
+    so the first E2a sync must start on Jan 1 (or 120 days back, if earlier)."""
+    updater, con, _ = env
+    starts = {}
+
+    def sync(con, client, pol, ds, start, end, **kw):
+        if ds == 1:
+            starts[pol] = start
+        return 0
+
+    monkeypatch.setattr("aria.update.eea.sync", sync)
+    con.execute(
+        "INSERT INTO measurements_daily VALUES ('S1','O3','2026-10-10',10,0,FALSE)"
+    )
+    updater.run_once()
+    now = datetime.now()
+    expected = min(
+        datetime(now.year, 1, 1),
+        datetime.combine(now.date() - timedelta(days=120), datetime.min.time()),
+    )
+    assert starts["PM10"] == starts["NO2"] == expected
+    assert starts["O3"] == datetime(2026, 10, 7)

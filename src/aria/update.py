@@ -229,9 +229,12 @@ class Updater:
                     "SELECT max(date) FROM measurements_daily WHERE pollutant = ?",
                     [pollutant],
                 ).fetchone()[0]
-                if last is None:
-                    start = datetime.combine(
-                        now.date() - timedelta(days=120), datetime.min.time()
+                if last is None:  # E1a ends on Dec 31 of last year: no gap
+                    start = min(
+                        datetime(now.year, 1, 1),
+                        datetime.combine(
+                            now.date() - timedelta(days=120), datetime.min.time()
+                        ),
                     )
                 else:
                     start = datetime.combine(
