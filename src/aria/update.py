@@ -53,6 +53,7 @@ class Updater:
         self._errors: list[str] = []
         self._quota_hit = False
         self._idx = 0
+        self._ran = 0
         row = (
             db.shared(db_path)
             .cursor()
@@ -337,3 +338,4 @@ class Updater:
         if self._meta(con, "model_version") is None:
             return False
         self.predict(con)
+        return False  # local computation: does not make last_update fresh

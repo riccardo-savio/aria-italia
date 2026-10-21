@@ -263,3 +263,26 @@ def test_fully_offline_run_does_not_refresh_last_update(env, monkeypatch):
     assert st.last_update == datetime(2026, 10, 20, 8, 0)
     row = con.execute("SELECT value FROM meta WHERE key='last_update'").fetchone()
     assert row == ("2026-10-20T08:00:00",)
+
+
+def test_offline_with_model_does_not_refresh_last_update(env, monkeypatch):
+    updater, con, calls = env
+    con.execute("INSERT INTO meta VALUES ('last_update', '2026-10-20T08:00:00')")
+    con.execute("INSERT INTO meta VALUES ('model_version', 'v1')")
+    con.execute(
+        "INSERT INTO stations VALUES ('S1','n',45,9,'c','c','MI','L','u','t','45.00_9.00',TRUE)"
+    )
+
+    def boom(*a, **kw):
+        raise httpx.ConnectError("offline")
+
+    monkeypatch.setattr("aria.update.stations.refresh_stations", boom)
+    monkeypatch.setattr("aria.update.eea.sync", boom)
+    monkeypatch.setattr("aria.update.openmeteo.fetch_recent_and_forecast", boom)
+    monkeypatch.setattr("aria.update.openmeteo.fetch_history", boom)
+    updater.run_once()
+    st = updater.status()
+    assert calls["predict"] == [1]
+    assert st.state == "error"
+    row = con.execute("SELECT value FROM meta WHERE key='last_update'").fetchone()
+    assert row == ("2026-10-20T08:00:00",)
