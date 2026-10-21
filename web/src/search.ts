@@ -1,6 +1,13 @@
 import { search, type SearchHit } from "./api";
 
-export type Searcher = { type(q: string): void };
+export type Searcher = { type(q: string): void; cancel(): void };
+
+/** Next highlighted index: from -1, down goes to 0 and up to the last item; wraps around. */
+export function nextIndex(active: number, step: 1 | -1, n: number): number {
+  if (n === 0) return -1;
+  if (active < 0) return step === 1 ? 0 : n - 1;
+  return (active + step + n) % n;
+}
 
 /** Debounced, race-safe search driver; an empty query clears results without a request. */
 export function createSearcher(
@@ -11,6 +18,10 @@ export function createSearcher(
   let timer: ReturnType<typeof setTimeout> | undefined;
   let seq = 0;
   return {
+    cancel() {
+      clearTimeout(timer);
+      seq++;
+    },
     type(q: string) {
       clearTimeout(timer);
       const mine = ++seq;
@@ -41,6 +52,7 @@ export function initSearch(input: HTMLInputElement, onPick: (hit: SearchHit) => 
   let hits: SearchHit[] = [];
   let active = -1;
 
+  let pendingEnter = false;
   const close = () => {
     box.hidden = true;
     active = -1;
@@ -48,11 +60,15 @@ export function initSearch(input: HTMLInputElement, onPick: (hit: SearchHit) => 
   const highlight = () =>
     [...box.children].forEach((li, i) => li.classList.toggle("on", i === active));
   const pick = (hit: SearchHit) => {
+    searcher.cancel();
+    pendingEnter = false;
     input.value = hit.label;
     close();
     onPick(hit);
   };
   const show = (found: SearchHit[]) => {
+    if (pendingEnter && found.length > 0) return pick(found[0]);
+    pendingEnter = false;
     hits = found;
     active = -1;
     box.replaceChildren();
@@ -80,22 +96,35 @@ export function initSearch(input: HTMLInputElement, onPick: (hit: SearchHit) => 
   };
 
   const searcher = createSearcher(search, show);
-  input.addEventListener("input", () => searcher.type(input.value));
+  input.addEventListener("input", () => {
+    hits = [];
+    pendingEnter = false;
+    close(); // results on screen belong to the previous query
+    searcher.type(input.value);
+  });
   input.addEventListener("keydown", (e) => {
-    if (box.hidden || hits.length === 0) {
-      if (e.key === "Escape") close();
+    if (e.key === "Escape") {
+      searcher.cancel();
+      pendingEnter = false;
+      close();
+      return;
+    }
+    if (hits.length === 0) {
+      // Enter while results are stale: pick the first result once it arrives
+      if (e.key === "Enter" && input.value.trim() !== "") {
+        e.preventDefault();
+        pendingEnter = true;
+      }
       return;
     }
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
-      const step = e.key === "ArrowDown" ? 1 : -1;
-      active = (active + step + hits.length) % hits.length;
+      const step: 1 | -1 = e.key === "ArrowDown" ? 1 : -1;
+      active = nextIndex(active, step, hits.length);
       highlight();
     } else if (e.key === "Enter") {
       e.preventDefault();
       pick(hits[active >= 0 ? active : 0]);
-    } else if (e.key === "Escape") {
-      close();
     }
   });
   document.addEventListener("mousedown", (e) => {

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SearchHit } from "./api";
-import { createSearcher } from "./search";
+import { createSearcher, nextIndex } from "./search";
 
 const hit: SearchHit = { kind: "comune", label: "Forlì (FC)", lat: 44.2, lon: 12.0, station_ids: ["A"] };
 
@@ -50,5 +50,35 @@ describe("createSearcher", () => {
     release([hit]);
     await vi.advanceTimersByTimeAsync(0);
     expect(onResults).not.toHaveBeenCalledWith([hit]);
+  });
+
+  it("cancel() prevents a pending request and an in-flight answer", async () => {
+    const fetcher = vi.fn().mockResolvedValue([hit]);
+    const onResults = vi.fn();
+    const s = createSearcher(fetcher, onResults, 200);
+    s.type("mi");
+    s.cancel();
+    await vi.advanceTimersByTimeAsync(500);
+    expect(fetcher).not.toHaveBeenCalled();
+    let release: (h: SearchHit[]) => void = () => {};
+    fetcher.mockImplementationOnce(() => new Promise<SearchHit[]>((r) => (release = r)));
+    s.type("mil");
+    await vi.advanceTimersByTimeAsync(200);
+    s.cancel();
+    release([hit]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(onResults).not.toHaveBeenCalledWith([hit]);
+  });
+});
+
+describe("nextIndex", () => {
+  it("starts at the first item going down and the last going up", () => {
+    expect(nextIndex(-1, 1, 3)).toBe(0);
+    expect(nextIndex(-1, -1, 3)).toBe(2);
+  });
+  it("wraps around and handles empty lists", () => {
+    expect(nextIndex(2, 1, 3)).toBe(0);
+    expect(nextIndex(0, -1, 3)).toBe(2);
+    expect(nextIndex(-1, 1, 0)).toBe(-1);
   });
 });
