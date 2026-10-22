@@ -20,3 +20,4 @@ Altri comandi: `uv run aria update`, `uv run aria train`, `uv run aria backtest 
 - Il primo modello si addestra da solo quando almeno l'80% delle celle ha almeno 180 giorni di meteo (di norma già al primo avvio). Dopo che è arrivato altro storico meteo, riaddestra a mano con `uv run aria train`.
 - Porta: di default 8765; se è occupata usa `uv run aria run --port 8770`.
 - `uv run aria backtest --year 2026` scrive `var/reports/backtest-2026.md`.
+- Sicurezza: un vecchio app token Socrata è rimasto nella cronologia git pubblica (file `.pyc` in `legacy/`, ora rimossi): revocalo dal profilo Socrata.
