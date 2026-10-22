@@ -31,9 +31,20 @@ export function initMap(el: HTMLElement, onSelect: (stationId: string) => void):
   return map;
 }
 
+let dayBar: HTMLElement | undefined;
+
+/** Relabel the day bar from the server's date (the browser clock is only a first guess). */
+export function setToday(iso: string): void {
+  const labels = dayLabels(iso);
+  dayBar?.querySelectorAll("button").forEach((b, i) => {
+    b.textContent = labels[i];
+  });
+}
+
 function buildDayBar(): HTMLElement {
   const bar = document.createElement("div");
   bar.className = "daybar seg";
+  dayBar = bar;
   const labels = dayLabels(new Date());
   labels.forEach((text, i) => {
     const b = document.createElement("button");

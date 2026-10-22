@@ -1,6 +1,6 @@
 import { getMap, getStation, POLLUTANTS } from "./api";
 import { renderCard } from "./card";
-import { fitStations, flyTo, initMap, renderMarkers } from "./map";
+import { fitStations, flyTo, initMap, renderMarkers, setToday } from "./map";
 import { initSearch } from "./search";
 import { initStatus } from "./status";
 import * as state from "./state";
@@ -92,9 +92,15 @@ initSearch(document.getElementById("search") as HTMLInputElement, (hit) => {
   }
 });
 
-initStatus(statusEl, () => {
-  const s = state.get();
-  void refreshMap(s);
-  lastCard = { pollutant: s.pollutant, stationId: s.stationId };
-  void refreshCard(s);
-});
+initStatus(
+  statusEl,
+  () => {
+    const s = state.get();
+    void refreshMap(s);
+    lastCard = { pollutant: s.pollutant, stationId: s.stationId };
+    void refreshCard(s);
+  },
+  (st) => {
+    if (st.today) setToday(st.today); // absent from an older running server
+  },
+);

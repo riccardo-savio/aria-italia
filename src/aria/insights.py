@@ -154,12 +154,14 @@ def _holds(
         return np.asarray(_OPS[cond.op](col, cond.threshold)) & ~np.isnan(col)
 
 
-def latest_forecasts(con, station_id: str, pollutant: str) -> list[dict]:
+def latest_forecasts(con, station_id: str, pollutant: str, today: date) -> list[dict]:
+    """Rows from ``today`` onwards of the latest issue not after ``today``."""
     rows = con.execute(
-        "SELECT target_date, q50, p_exceed, q10, q90 FROM forecasts WHERE station_id = ? AND "
-        "pollutant = ? AND issue_date = (SELECT MAX(issue_date) FROM forecasts "
-        "WHERE station_id = ? AND pollutant = ?) ORDER BY target_date",
-        [station_id, pollutant, station_id, pollutant],
+        "SELECT target_date, q50, p_exceed, q10, q90 FROM forecasts WHERE station_id = ? "
+        "AND pollutant = ? AND target_date >= ? AND issue_date = (SELECT MAX(issue_date) "
+        "FROM forecasts WHERE station_id = ? AND pollutant = ? AND issue_date <= ?) "
+        "ORDER BY target_date",
+        [station_id, pollutant, today, station_id, pollutant, today],
     ).fetchall()
     return [
         {
@@ -173,11 +175,17 @@ def latest_forecasts(con, station_id: str, pollutant: str) -> list[dict]:
     ]
 
 
+def _already_ok(rows: list[dict], limit: float, today: date) -> bool:
+    """Today's and tomorrow's rows both exist and are under the limit."""
+    by_date = {r["target_date"]: r["q50"] for r in rows}
+    days = [(today + timedelta(days=k)).isoformat() for k in (0, 1)]
+    return all(by_date.get(d) is not None and by_date[d] <= limit for d in days)
+
+
 def conditions(con, station_id: str, pollutant: str, today: date) -> dict:
     """Weather conditions that tend to accompany improvement after an exceedance."""
     limit = LIMITS[pollutant].value
-    fc = latest_forecasts(con, station_id, pollutant)
-    if len(fc) >= 2 and all(r["q50"] is not None and r["q50"] <= limit for r in fc[:2]):
+    if _already_ok(latest_forecasts(con, station_id, pollutant, today), limit, today):
         return {"status": "already_ok", "items": []}
 
     row = con.execute(
@@ -256,9 +264,9 @@ def conditions(con, station_id: str, pollutant: str, today: date) -> dict:
     return {"status": "ok", "items": items}
 
 
-def when_improves(forecast_rows: list[dict], limit: float) -> dict:
+def when_improves(forecast_rows: list[dict], limit: float, today: date) -> dict:
     """First forecast day expected to be back under the limit."""
-    if len(forecast_rows) >= 2 and all(r["q50"] <= limit for r in forecast_rows[:2]):
+    if _already_ok(forecast_rows, limit, today):
         return {"status": "already_ok", "date": None, "probability": None}
     for r in forecast_rows:
         if r["q50"] <= limit and r["p_exceed"] < 0.5:

@@ -23,3 +23,9 @@ describe("dayLabels", () => {
     ]);
   });
 });
+
+describe("dayLabels from the server date", () => {
+  it("labels from an ISO date, independent of the browser clock", () => {
+    expect(dayLabels("2026-10-31")).toEqual(["Oggi", "Dom 1", "Lun 2", "Mar 3", "Mer 4"]);
+  });
+});

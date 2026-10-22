@@ -1,5 +1,5 @@
 import { getCams, type CamsPoint, type ForecastDay, type Pollutant, type StationCard } from "./api";
-import { dayLabel, fmtDate, fmtPercent, fmtValue, conditionText, historySentence, monthName } from "./format";
+import { addDays, dayLabel, fmtDate, fmtPercent, fmtValue, conditionText, historySentence, monthName } from "./format";
 import { trendSvg } from "./chart";
 import { levelColor } from "./levels";
 import * as state from "./state";
@@ -36,18 +36,39 @@ function explained(c: HTMLElement, msg: string): HTMLElement {
   return c;
 }
 
+export type TodayTomorrow = {
+  today: ForecastDay | undefined;
+  tomorrow: ForecastDay | undefined;
+  text: string;
+  /** ISO dates of today/tomorrow with no forecast row. */
+  missing: string[];
+};
+
+/** Today's and tomorrow's rows matched by date (from the server's today), never by position. */
+export function todayTomorrowView(data: StationCard): TodayTomorrow {
+  const dates = [data.today, addDays(data.today, 1)];
+  const [today, tomorrow] = dates.map((d) => data.days.find((x) => x.date === d));
+  const show = (x: ForecastDay | undefined) => (x ? fmtValue(x.q50) : "—");
+  const missing = dates.filter((_, i) => ![today, tomorrow][i]);
+  return { today, tomorrow, text: `${show(today)} → ${show(tomorrow)}`, missing };
+}
+
 function todayTomorrow(data: StationCard, msg: string | null): HTMLElement {
   const c = card("Oggi → domani");
   if (msg) return explained(c, msg);
-  const [today, tomorrow] = data.days as (ForecastDay | undefined)[];
+  const view = todayTomorrowView(data);
+  const { today, tomorrow } = view;
   const lead = tomorrow ?? today;
-  if (!today || !lead) return explained(c, "Previsione non disponibile");
+  if (!lead) return explained(c, "Previsione non disponibile");
   c.style.borderColor = levelColor(lead.level);
-  const text = tomorrow ? `${fmtValue(today.q50)} → ${fmtValue(tomorrow.q50)}` : fmtValue(today.q50);
-  const big = h("div", { cls: "big", text });
+  const big = h("div", { cls: "big", text: view.text });
   big.style.color = levelColor(lead.level);
   big.append(h("span", { cls: "unit", text: ` ${data.limit.unit}` }));
   c.append(big);
+  if (view.missing.length > 0) {
+    const days = view.missing.map(dayLabel).join(" e ");
+    c.append(h("div", { cls: "muted", text: `Nessuna previsione per ${days}` }));
+  }
   if (tomorrow && tomorrow.p_exceed !== null) {
     const pill = h("span", { cls: "pill", text: `${fmtPercent(tomorrow.p_exceed)} di superare il limite domani` });
     pill.style.color = levelColor(tomorrow.level);
@@ -59,7 +80,7 @@ function todayTomorrow(data: StationCard, msg: string | null): HTMLElement {
   const count = h("b", { text: String(ex.count) });
   if (ex.count > ex.allowed) count.style.color = levelColor("over");
   c.append(
-    h("div", { cls: "muted row" }, `Superamenti nel ${new Date().getFullYear()}: `, count, ` su ${ex.allowed} ${unit} consentiti`),
+    h("div", { cls: "muted row" }, `Superamenti nel ${data.today.slice(0, 4)}: `, count, ` su ${ex.allowed} ${unit} consentiti`),
   );
   return c;
 }

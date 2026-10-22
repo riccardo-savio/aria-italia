@@ -1,4 +1,5 @@
 import type { Level } from "./api";
+import { parseIsoDate } from "./format";
 
 const COLORS: Record<Level, string> = {
   ok: "#2e7d32",
@@ -13,7 +14,9 @@ export function levelColor(level: Level | null): string {
 
 const WEEKDAYS = ["Dom", "Lun", "Mar", "Mer", "Gio", "Ven", "Sab"];
 
-export function dayLabels(today: Date): string[] {
+/** Labels for D+0..D+4; pass the server's ISO date so the browser clock does not matter. */
+export function dayLabels(today: Date | string): string[] {
+  if (typeof today === "string") today = parseIsoDate(today);
   return [0, 1, 2, 3, 4].map((i) => {
     if (i === 0) return "Oggi";
     const d = new Date(today.getFullYear(), today.getMonth(), today.getDate() + i);

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { StationCard } from "./api";
-import { stateMessage } from "./card";
+import { stateMessage, todayTomorrowView } from "./card";
 
 function cardData(patch: Partial<StationCard> = {}): StationCard {
   return {
@@ -25,6 +25,7 @@ function cardData(patch: Partial<StationCard> = {}): StationCard {
       yearly_allowance: 35,
       allowance_unit: "days",
     },
+    today: "2026-10-21",
     days: [],
     observed: [],
     exceedances: { count: 0, allowed: 35, unit: "days" },
@@ -47,5 +48,29 @@ describe("stateMessage", () => {
   });
   it("is null when the forecast is usable", () => {
     expect(stateMessage(cardData())).toBeNull();
+  });
+});
+
+const day = (date: string, q50: number) => ({ date, q10: q50 - 5, q50, q90: q50 + 5, p_exceed: 0.2, level: "ok" as const });
+
+describe("todayTomorrowView", () => {
+  it("takes today's and tomorrow's rows by date", () => {
+    const v = todayTomorrowView(cardData({ days: [day("2026-10-21", 40), day("2026-10-22", 45)] }));
+    expect(v.text).toBe("40 → 45");
+    expect(v.missing).toEqual([]);
+    expect(v.tomorrow?.q50).toBe(45);
+  });
+  it("never shows an older day as today: missing rows become a dash with their date", () => {
+    const v = todayTomorrowView(cardData({ days: [day("2026-10-19", 99), day("2026-10-22", 45)] }));
+    expect(v.text).toBe("— → 45");
+    expect(v.missing).toEqual(["2026-10-21"]);
+    const w = todayTomorrowView(cardData({ days: [day("2026-10-21", 40)] }));
+    expect(w.text).toBe("40 → —");
+    expect(w.missing).toEqual(["2026-10-22"]);
+  });
+  it("has nothing to show when neither day is forecast", () => {
+    const v = todayTomorrowView(cardData({ days: [day("2026-10-25", 40)] }));
+    expect(v.today).toBeUndefined();
+    expect(v.tomorrow).toBeUndefined();
   });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { conditionText, escapeHtml, fmtPercent, fmtValue, historySentence } from "./format";
+import { addDays, conditionText, escapeHtml, fmtPercent, fmtValue, historySentence } from "./format";
 
 const base = { share: 0.81, label: "rain ≥ 5 mm" };
 const hist = (percentile: number) => ({
@@ -39,5 +39,12 @@ describe("format helpers", () => {
   });
   it("escapes HTML", () => {
     expect(escapeHtml(`<img src=x onerror="a">&'`)).toBe("&lt;img src=x onerror=&quot;a&quot;&gt;&amp;&#39;");
+  });
+});
+
+describe("addDays", () => {
+  it("adds calendar days to an ISO date across month ends", () => {
+    expect(addDays("2026-10-31", 1)).toBe("2026-11-01");
+    expect(addDays("2026-10-21", 0)).toBe("2026-10-21");
   });
 });

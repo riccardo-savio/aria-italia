@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Status } from "./api";
 import { statusText } from "./status";
 
-const base: Status = { state: "idle", step: "", progress: null, message: null, last_update: null };
+const base: Status = { state: "idle", step: "", progress: null, message: null, last_update: null, today: "2026-10-21" };
 const now = new Date(2026, 9, 21, 15, 0);
 const at = (d: number, h: number, m: number) => new Date(2026, 9, d, h, m).toISOString();
 

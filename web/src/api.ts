@@ -46,6 +46,8 @@ export type StationCard = {
     type: string | null;
     siblings: { station_id: string; name: string }[];
   };
+  /** Server date (UTC+01) the forecast days are relative to. */
+  today: string;
   state: StationState;
   limit: { pollutant: Pollutant } & LimitInfo;
   days: ForecastDay[];
@@ -85,6 +87,8 @@ export type Status = {
   progress: number | null;
   message: string | null;
   last_update: string | null;
+  /** Server date (UTC+01): "Oggi" in the day bar. */
+  today: string;
 };
 
 export type CamsPoint = { date: string; value: number };

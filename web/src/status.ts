@@ -21,7 +21,11 @@ export function statusText(st: Status, now: Date = new Date()): string {
 }
 
 /** Poll /api/status (2 s while updating, 60 s otherwise); call onDone when an update ends. */
-export function initStatus(el: HTMLElement, onDone: () => void): void {
+export function initStatus(
+  el: HTMLElement,
+  onDone: () => void,
+  onStatus: (st: Status) => void = () => {},
+): void {
   let previous: Status["state"] | null = null;
   async function tick(): Promise<void> {
     let delay = 60_000;
@@ -29,6 +33,7 @@ export function initStatus(el: HTMLElement, onDone: () => void): void {
       const st = await getStatus();
       el.textContent = statusText(st);
       el.classList.toggle("error", st.state === "error");
+      onStatus(st);
       if (previous === "updating" && st.state !== "updating") onDone();
       previous = st.state;
       if (st.state === "updating") delay = 2_000;

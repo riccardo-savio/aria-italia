@@ -4,6 +4,7 @@ from aria.insights import (
     conditions,
     exceedances_ytd,
     history,
+    latest_forecasts,
     station_state,
     when_improves,
 )
@@ -172,7 +173,7 @@ def test_when_improves_already_ok():
         {"target_date": "2026-10-21", "q50": 30, "p_exceed": 0.1},
         {"target_date": "2026-10-22", "q50": 45, "p_exceed": 0.2},
     ]
-    assert when_improves(rows, 50)["status"] == "already_ok"
+    assert when_improves(rows, 50, TODAY)["status"] == "already_ok"
 
 
 def test_when_improves_date_and_not_in_horizon():
@@ -182,12 +183,12 @@ def test_when_improves_date_and_not_in_horizon():
         {"target_date": "2026-10-23", "q50": 48, "p_exceed": 0.6},
         {"target_date": "2026-10-24", "q50": 40, "p_exceed": 0.2},
     ]
-    assert when_improves(rows, 50) == {
+    assert when_improves(rows, 50, TODAY) == {
         "status": "date",
         "date": "2026-10-24",
         "probability": 0.8,
     }
-    assert when_improves(rows[:3], 50) == {
+    assert when_improves(rows[:3], 50, TODAY) == {
         "status": "not_in_horizon",
         "date": None,
         "probability": None,
@@ -256,3 +257,36 @@ def test_conditions_ignores_measurement_gaps(db):
     # old logic: gap events non-improved with rain frequency 1.0 -> rain share 1.0 not > 1.0
     assert res["status"] == "ok"
     assert [i["key"] for i in res["items"]] == ["rain"]
+
+
+def test_latest_forecasts_start_today_from_latest_issue_not_after_today(db):
+    issue = TODAY - timedelta(days=3)
+    for off in range(5):
+        add_fc(db, "S1", "PM10", issue, off, 10 + off, 0.1)
+    add_fc(db, "S1", "PM10", TODAY + timedelta(days=1), 0, 99, 0.9)  # future issue
+    rows = latest_forecasts(db, "S1", "PM10", TODAY)
+    assert [r["target_date"] for r in rows] == [
+        TODAY.isoformat(),
+        (TODAY + timedelta(days=1)).isoformat(),
+    ]
+    assert [r["q50"] for r in rows] == [13, 14]
+
+
+def test_when_improves_already_ok_needs_today_and_tomorrow():
+    rows = [
+        {"target_date": "2026-10-22", "q50": 30, "p_exceed": 0.1},
+        {"target_date": "2026-10-23", "q50": 45, "p_exceed": 0.2},
+    ]  # no row for today (2026-10-21): never "already under the limit"
+    assert when_improves(rows, 50, TODAY) == {
+        "status": "date",
+        "date": "2026-10-22",
+        "probability": 0.9,
+    }
+
+
+def test_conditions_stale_issue_uses_todays_rows(db):
+    add_station(db)
+    issue = TODAY - timedelta(days=3)
+    for off, q50 in enumerate([20, 30, 40, 70, 80]):  # old days ok, today over
+        add_fc(db, "S1", "PM10", issue, off, q50, 0.5)
+    assert conditions(db, "S1", "PM10", TODAY)["status"] != "already_ok"

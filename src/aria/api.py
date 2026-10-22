@@ -114,8 +114,9 @@ def create_app(
 
     @app.get("/api/status")
     def status(cur: Cur) -> dict:
+        today = today_fn().isoformat()  # the UI labels days with the server's date
         if updater is not None:
-            return asdict(updater.status())
+            return {**asdict(updater.status()), "today": today}
         row = cur.execute("SELECT value FROM meta WHERE key = 'last_update'").fetchone()
         return {
             "state": "idle",
@@ -123,6 +124,7 @@ def create_app(
             "progress": None,
             "message": None,
             "last_update": row[0] if row else None,
+            "today": today,
         }
 
     @app.get("/api/limits")
@@ -151,7 +153,7 @@ def create_app(
                 WHERE pollutant = ? AND value IS NOT NULL GROUP BY station_id
             ), latest AS (
                 SELECT station_id, MAX(issue_date) AS issue FROM forecasts
-                WHERE pollutant = ? GROUP BY station_id
+                WHERE pollutant = ? AND issue_date <= ? GROUP BY station_id
             )
             SELECT s.station_id, s.name, s.comune, s.provincia, s.lat, s.lon,
                 CASE WHEN lm.last IS NULL OR lm.last < ? THEN 'stale'
@@ -164,7 +166,7 @@ def create_app(
             LEFT JOIN latest l USING (station_id)
             LEFT JOIN forecasts f ON f.station_id = s.station_id
                 AND f.pollutant = ? AND f.issue_date = l.issue
-                AND f.target_date = l.issue + to_days(?)
+                AND f.target_date = ?
             WHERE s.active AND EXISTS (
                 SELECT 1 FROM sampling_points sp
                 WHERE sp.station_id = s.station_id AND sp.pollutant = ?
@@ -173,9 +175,10 @@ def create_app(
             [
                 pollutant,
                 pollutant,
+                t,
                 t - timedelta(days=RECENT_DAYS),
                 pollutant,
-                day,
+                t + timedelta(days=day),
                 pollutant,
             ],
         ).fetchall()
@@ -212,7 +215,7 @@ def create_app(
         ).fetchall()
         state = insights.station_state(cur, sid, pollutant, t)
         lim = LIMITS[pollutant]
-        fc = insights.latest_forecasts(cur, sid, pollutant) if state == "ok" else []
+        fc = insights.latest_forecasts(cur, sid, pollutant, t) if state == "ok" else []
         days = [
             {
                 "date": r["target_date"],
@@ -232,6 +235,7 @@ def create_app(
         ).fetchall()
         usable = [r for r in fc if r["q50"] is not None and r["p_exceed"] is not None]
         return {
+            "today": t.isoformat(),
             "station": {
                 "station_id": sid,
                 "name": name,
@@ -251,7 +255,7 @@ def create_app(
             "history": insights.history(cur, sid, pollutant, t),
             "conditions": insights.conditions(cur, sid, pollutant, t),
             "when_improves": (
-                insights.when_improves(usable, lim.value) if state == "ok" else None
+                insights.when_improves(usable, lim.value, t) if state == "ok" else None
             ),
         }
 

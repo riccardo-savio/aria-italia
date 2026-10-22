@@ -96,6 +96,7 @@ def test_status_without_updater(client):
         "progress": None,
         "message": None,
         "last_update": None,
+        "today": TODAY.isoformat(),
     }
 
 
@@ -246,3 +247,36 @@ def test_static_mounted_after_api(tmp_path, con):
     c = TestClient(app)
     assert "hi" in c.get("/").text
     assert c.get("/api/limits").status_code == 200
+
+
+def _stale_issue_station(con):
+    add_station(con, "OLDF", "Vecchia Previsione", "Cesena", "FC")
+    add_sp(con, "OLDF", "PM10")
+    for k in range(1, 4):
+        add_meas(con, "OLDF", "PM10", TODAY - timedelta(days=k), 30)
+    issue = TODAY - timedelta(days=3)
+    for off in range(5):
+        add_fc(con, "OLDF", "PM10", issue, off, 10 + 10 * off)  # today = 40
+
+
+def test_map_with_old_issue_shows_today_not_issue_day(client, con):
+    _stale_issue_station(con)
+
+    def value(day):
+        r = client.get("/api/map", params={"pollutant": "PM10", "day": day}).json()
+        return {s["station_id"]: s for s in r}["OLDF"]["value"]
+
+    assert value(0) == 40
+    assert value(1) == 50
+    assert value(2) is None  # beyond the old issue's horizon: no fabricated number
+
+
+def test_station_card_with_old_issue_starts_today(client, con):
+    _stale_issue_station(con)
+    r = client.get("/api/station/OLDF", params={"pollutant": "PM10"}).json()
+    assert r["today"] == TODAY.isoformat()
+    assert [d["date"] for d in r["days"]] == [
+        TODAY.isoformat(),
+        (TODAY + timedelta(days=1)).isoformat(),
+    ]
+    assert [d["q50"] for d in r["days"]] == [40, 50]

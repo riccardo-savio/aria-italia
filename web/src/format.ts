@@ -42,6 +42,14 @@ export function parseIsoDate(iso: string): Date {
   return new Date(y, m - 1, d);
 }
 
+/** "2026-10-31" + 1 -> "2026-11-01" (calendar days, local time, no DST drift). */
+export function addDays(iso: string, n: number): string {
+  const dt = parseIsoDate(iso);
+  dt.setDate(dt.getDate() + n);
+  const pad = (v: number) => String(v).padStart(2, "0");
+  return `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())}`;
+}
+
 /** "2026-10-22" -> "Gio 22" (Italian weekday + day of month). */
 export function dayLabel(iso: string): string {
   const dt = parseIsoDate(iso);
