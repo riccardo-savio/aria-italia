@@ -165,9 +165,19 @@ def create_app(
             LEFT JOIN forecasts f ON f.station_id = s.station_id
                 AND f.pollutant = ? AND f.issue_date = l.issue
                 AND f.target_date = l.issue + to_days(?)
-            WHERE s.active ORDER BY s.station_id
+            WHERE s.active AND EXISTS (
+                SELECT 1 FROM sampling_points sp
+                WHERE sp.station_id = s.station_id AND sp.pollutant = ?
+            ) ORDER BY s.station_id
             """,
-            [pollutant, pollutant, t - timedelta(days=RECENT_DAYS), pollutant, day],
+            [
+                pollutant,
+                pollutant,
+                t - timedelta(days=RECENT_DAYS),
+                pollutant,
+                day,
+                pollutant,
+            ],
         ).fetchall()
         out = []
         for sid, name, comune, prov, lat, lon, state, q50 in rows:

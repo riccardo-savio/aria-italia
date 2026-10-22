@@ -34,6 +34,12 @@ def add_station(con, sid, name, comune, prov, lat=44.0, lon=12.0, active=True):
     )
 
 
+def add_sp(con, sid, pol):
+    con.execute(
+        "INSERT INTO sampling_points VALUES (?,?,?)", [f"SP-{sid}-{pol}", sid, pol]
+    )
+
+
 def add_meas(con, sid, pol, d, v):
     con.execute(
         "INSERT OR REPLACE INTO measurements_daily VALUES (?,?,?,?,0,true)",
@@ -61,6 +67,8 @@ def con(tmp_path):
         for k in range(1, 11):
             add_meas(c, sid, "PM10", TODAY - timedelta(days=k), 30 + k)
     add_meas(c, "RE1", "PM10", TODAY - timedelta(days=30), 40)  # stale
+    for sid in ("FC1", "FC2", "RE1", "RC1", "MI1"):
+        add_sp(c, sid, "PM10")
     c.execute("INSERT INTO meta VALUES ('model_version','v1')")
     for off in range(5):
         add_fc(c, "FC1", "PM10", TODAY, off, 20 + 15 * off)
@@ -125,6 +133,21 @@ def test_map_no_model(client, con):
     r = client.get("/api/map", params={"pollutant": "PM10", "day": 0}).json()
     by = {s["station_id"]: s for s in r}
     assert by["FC1"]["state"] == "no_model" and by["FC1"]["value"] is None
+
+
+def test_map_only_stations_measuring_pollutant(client, con):
+    add_station(con, "A", "Alfa", "Alfa", "AA")
+    add_station(con, "B", "Beta", "Beta", "BB")
+    add_sp(con, "A", "PM10")
+    add_sp(con, "B", "NO2")
+
+    def ids(pol):
+        r = client.get("/api/map", params={"pollutant": pol}).json()
+        return {s["station_id"] for s in r}
+
+    pm10, no2 = ids("PM10"), ids("NO2")
+    assert "A" in pm10 and "B" not in pm10
+    assert "B" in no2 and "A" not in no2
 
 
 def test_validation(client):
