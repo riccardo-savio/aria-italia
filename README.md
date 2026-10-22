@@ -12,6 +12,11 @@ uv run aria run
 
 Altri comandi: `uv run aria update`, `uv run aria train`, `uv run aria backtest --year 2025`.
 
-## Primo avvio
+## Prima esecuzione
 
-Il primo avvio scarica lo storico: può richiedere tempo, e il meteo storico si completa in più giorni per i limiti gratuiti di Open-Meteo. Quando c'è abbastanza storico meteo (almeno 180 giorni per l'80% delle celle) il primo modello viene addestrato automaticamente.
+- Il primo `uv run aria update` su un `var/` vuoto richiede circa 1-1,5 ore (stima: la prima prova è stata interrotta più volte per correggere bug). Scarica anagrafica stazioni, storico EEA E1a 2013-2025 ed E2a 2026 per PM10, PM2.5, NO2 e O3, e il meteo. `var/` occupa circa 2,2 GB.
+- Risultato: 1321 stazioni (1016 attive) e circa 7,2 milioni di valori giornalieri dal 2013 a ieri.
+- Storico meteo: la quota gratuita di Open-Meteo (circa 10 000 chiamate al giorno) fa aggiungere circa un anno di storico a ogni avvio, partendo dal più recente. Il messaggio "Quota meteo giornaliera esaurita, riprendo al prossimo avvio" è normale.
+- Il primo modello si addestra da solo quando almeno l'80% delle celle ha almeno 180 giorni di meteo (di norma già al primo avvio). Dopo che è arrivato altro storico meteo, riaddestra a mano con `uv run aria train`.
+- Porta: di default 8765; se è occupata usa `uv run aria run --port 8770`.
+- `uv run aria backtest --year 2026` scrive `var/reports/backtest-2026.md`.
