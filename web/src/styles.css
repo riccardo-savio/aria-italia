@@ -28,7 +28,7 @@ main{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);height:ca
 .maplegend .legbar{display:inline-block;width:90px;height:8px;border-radius:4px}
 .maplegend .legnote{margin-top:4px;font-size:11px;color:var(--mute)}
 .maplegend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin:0 4px 0 10px;vertical-align:-1px}
-.dayslider{position:absolute;z-index:500;top:12px;left:50%;transform:translateX(-50%);width:min(420px,calc(100% - 32px));display:flex;align-items:flex-start;gap:8px;background:#fff;border-radius:8px;box-shadow:0 1px 4px #0002;padding:8px 14px 6px 8px}
+.dayslider{position:absolute;z-index:500;top:12px;left:50%;transform:translateX(-50%);width:min(360px,100% - 32px);display:flex;align-items:flex-start;gap:8px;background:#fff;border-radius:8px;box-shadow:0 1px 4px #0002;padding:8px 14px 6px 8px}
 .dsplay{flex:none;width:30px;height:30px;border:1px solid var(--line);border-radius:50%;background:#fff;cursor:pointer;font-size:13px;line-height:1;color:var(--ink);padding:0}
 .dsbody{flex:1;min-width:0}
 .dsbody input[type=range]{display:block;width:100%;margin:6px 0 0;accent-color:var(--ink);cursor:pointer}

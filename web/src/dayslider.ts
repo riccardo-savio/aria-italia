@@ -19,6 +19,12 @@ export function playSequence(start: number): number[] {
   }
 }
 
+/** Result of the range input moving to `rawIndex` while the slider shows `day`. */
+export function sliderStep(day: number, rawIndex: number): { day: number; changed: boolean } {
+  const next = indexToDay(Math.min(Math.max(Math.round(rawIndex), 0), dayToIndex(LAST_DAY)));
+  return { day: next, changed: next !== day };
+}
+
 export type DaySliderOptions = {
   labels: string[];
   value: number;
@@ -51,6 +57,7 @@ export function initDaySlider(container: HTMLElement, opts: DaySliderOptions): D
   range.min = "0";
   range.max = String(dayToIndex(LAST_DAY));
   range.step = "1";
+  range.setAttribute("aria-label", "Giorno");
   const ticks = document.createElement("div");
   ticks.className = "dsticks";
   const tickEls = labels.map((_, i) => {
@@ -75,6 +82,11 @@ export function initDaySlider(container: HTMLElement, opts: DaySliderOptions): D
       t.textContent = labels[i] ?? "";
       t.classList.toggle("on", indexToDay(i) === day);
     });
+    paintPlay();
+  }
+
+  // Play button only: stopping must never rewrite the range value (it holds the user's new position).
+  function paintPlay(): void {
     play.textContent = playing ? "⏸" : "▶";
     play.setAttribute("aria-label", playing ? "Pausa" : "Riproduci giorni");
   }
@@ -90,7 +102,7 @@ export function initDaySlider(container: HTMLElement, opts: DaySliderOptions): D
   function stop(): void {
     playToken++;
     playing = false;
-    paint();
+    paintPlay();
   }
 
   async function startPlay(): Promise<void> {
@@ -101,6 +113,10 @@ export function initDaySlider(container: HTMLElement, opts: DaySliderOptions): D
       day = d;
       paint();
       opts.onInput(d);
+      if (d === LAST_DAY) {
+        void Promise.resolve(opts.onChange(d)).catch(() => {});
+        break; // done: no extra second with the pause icon
+      }
       const render = Promise.resolve(opts.onChange(d)).catch(() => {});
       await Promise.all([render, new Promise((r) => setTimeout(r, STEP_MS))]);
       if (token !== playToken) return;
@@ -113,15 +129,16 @@ export function initDaySlider(container: HTMLElement, opts: DaySliderOptions): D
   range.addEventListener("pointerdown", stop);
   range.addEventListener("keydown", stop);
   range.addEventListener("input", () => {
+    const step = sliderStep(day, Number(range.value)); // read before stop() touches anything
     stop();
-    const next = indexToDay(Number(range.value));
-    if (next === day) return;
-    day = next;
+    if (!step.changed) return;
+    day = step.day;
     paint();
     opts.onInput(day);
   });
   range.addEventListener("change", () => {
-    day = indexToDay(Number(range.value));
+    day = sliderStep(day, Number(range.value)).day;
+    paint();
     void opts.onChange(day);
   });
 

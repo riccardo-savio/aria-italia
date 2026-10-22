@@ -32,6 +32,19 @@ const heatCache = new Map<string, string>();
 let outline: Promise<Outline> | undefined;
 let limits: Promise<Limits> | undefined;
 
+// /api/map responses by "pollutant|day": a drag, tick click or playback step fetches each once.
+const pointsCache = new Map<string, Promise<Awaited<ReturnType<typeof getMap>>>>();
+function pointsFor(s: state.AppState): Promise<Awaited<ReturnType<typeof getMap>>> {
+  const key = `${s.pollutant}|${s.day}`;
+  let p = pointsCache.get(key);
+  if (!p) {
+    p = getMap(s.pollutant, s.day);
+    pointsCache.set(key, p);
+    p.catch(() => pointsCache.delete(key));
+  }
+  return p;
+}
+
 async function heatFor(s: state.AppState, points: Awaited<ReturnType<typeof getMap>>): Promise<string> {
   const key = `${s.pollutant}|${s.day}`;
   const hit = heatCache.get(key);
@@ -66,7 +79,7 @@ let seq = 0;
 async function refreshMap(s: state.AppState): Promise<void> {
   const mine = ++seq;
   try {
-    const points = await getMap(s.pollutant, s.day);
+    const points = await pointsFor(s);
     if (mine !== seq) return;
     renderMarkers(points);
     mapErr.hidden = true;
@@ -116,6 +129,7 @@ state.subscribe((s) => {
     b.classList.toggle("on", b.dataset.pollutant === s.pollutant),
   );
   daySlider.setValue(s.day);
+  if (s.pollutant !== last.pollutant) dragging = false;
   if (s.pollutant !== last.pollutant || s.day !== last.day) {
     last = { pollutant: s.pollutant, day: s.day };
     void refreshMap(s);
@@ -148,6 +162,8 @@ initStatus(
   () => {
     const s = state.get();
     heatCache.clear();
+    pointsCache.clear();
+    dragging = false;
     void refreshMap(s);
     lastCard = { pollutant: s.pollutant, stationId: s.stationId };
     void refreshCard(s);
