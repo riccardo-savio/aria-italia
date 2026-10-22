@@ -2,7 +2,7 @@ import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import type { MapPoint } from "./api";
 import { escapeHtml } from "./format";
-import { dayLabels, levelColor } from "./levels";
+import { levelColor } from "./levels";
 import { colorFor, ITALY_BOUNDS } from "./heat";
 import * as state from "./state";
 
@@ -26,7 +26,6 @@ export function initMap(el: HTMLElement, onSelect: (stationId: string) => void):
   layer = L.layerGroup().addTo(map);
 
   const wrap = el.parentElement!;
-  wrap.appendChild(buildDayBar());
   wrap.appendChild(buildLegend());
 
   const fit = () => map.invalidateSize();
@@ -34,38 +33,6 @@ export function initMap(el: HTMLElement, onSelect: (stationId: string) => void):
   window.addEventListener("resize", fit);
   requestAnimationFrame(fit);
   return map;
-}
-
-let dayBar: HTMLElement | undefined;
-
-/** Relabel the day bar from the server's date (the browser clock is only a first guess). */
-export function setToday(iso: string): void {
-  const labels = dayLabels(iso);
-  dayBar?.querySelectorAll("button").forEach((b, i) => {
-    b.textContent = labels[i];
-  });
-}
-
-function buildDayBar(): HTMLElement {
-  const bar = document.createElement("div");
-  bar.className = "daybar seg";
-  dayBar = bar;
-  const labels = dayLabels(new Date());
-  labels.forEach((text, i) => {
-    const b = document.createElement("button");
-    b.textContent = text;
-    const day = i - 1; // the bar starts at "Ieri" (day -1)
-    b.dataset.day = String(day);
-    b.onclick = () => state.set({ day: day as state.AppState["day"] });
-    bar.appendChild(b);
-  });
-  const sync = (s: state.AppState) =>
-    bar.querySelectorAll("button").forEach((b) =>
-      b.classList.toggle("on", Number(b.dataset.day) === s.day),
-    );
-  state.subscribe(sync);
-  sync(state.get());
-  return bar;
 }
 
 function buildLegend(): HTMLElement {

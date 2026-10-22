@@ -1,7 +1,9 @@
 import { getLimits, getMap, getOutline, getStation, POLLUTANTS, type Limits } from "./api";
 import { renderCard } from "./card";
+import { initDaySlider } from "./dayslider";
+import { dayLabels } from "./levels";
 import { renderHeat, type Outline } from "./heat";
-import { fitStations, flyTo, initMap, renderMarkers, setHeat, setToday } from "./map";
+import { fitStations, flyTo, initMap, renderMarkers, setHeat } from "./map";
 import { initSearch } from "./search";
 import { initStatus } from "./status";
 import * as state from "./state";
@@ -45,6 +47,21 @@ async function heatFor(s: state.AppState, points: Awaited<ReturnType<typeof getM
   return url;
 }
 
+const daySlider = initDaySlider(document.getElementById("mapwrap")!, {
+  labels: dayLabels(new Date()),
+  value: state.get().day,
+  onInput: (day) => {
+    dragging = true;
+    state.set({ day: day as state.AppState["day"] });
+  },
+  onChange: () => {
+    dragging = false;
+    return refreshMap(state.get());
+  },
+});
+
+// While the slider is dragged the heat layer waits for the release (cached images show at once).
+let dragging = false;
 let seq = 0;
 async function refreshMap(s: state.AppState): Promise<void> {
   const mine = ++seq;
@@ -53,6 +70,7 @@ async function refreshMap(s: state.AppState): Promise<void> {
     if (mine !== seq) return;
     renderMarkers(points);
     mapErr.hidden = true;
+    if (dragging && !heatCache.has(`${s.pollutant}|${s.day}`)) return;
     try {
       const url = await heatFor(s, points);
       if (mine === seq) setHeat(url);
@@ -97,6 +115,7 @@ state.subscribe((s) => {
   polEl.querySelectorAll("button").forEach((b) =>
     b.classList.toggle("on", b.dataset.pollutant === s.pollutant),
   );
+  daySlider.setValue(s.day);
   if (s.pollutant !== last.pollutant || s.day !== last.day) {
     last = { pollutant: s.pollutant, day: s.day };
     void refreshMap(s);
@@ -134,6 +153,6 @@ initStatus(
     void refreshCard(s);
   },
   (st) => {
-    if (st.today) setToday(st.today); // absent from an older running server
+    if (st.today) daySlider.setLabels(dayLabels(st.today)); // absent from an older running server
   },
 );
