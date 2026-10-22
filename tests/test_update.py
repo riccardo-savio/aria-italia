@@ -338,3 +338,22 @@ def test_first_e2a_sync_covers_the_current_year(env, monkeypatch):
     )
     assert starts["PM10"] == starts["NO2"] == expected
     assert starts["O3"] == datetime(2026, 10, 7)
+
+
+def test_unexpected_step_error_does_not_skip_later_steps(env, monkeypatch, caplog):
+    updater, con, calls = env
+    con.execute(
+        "INSERT INTO stations VALUES ('S1','n',45,9,'c','c','MI','L','u','t','45.00_9.00',TRUE)"
+    )
+
+    def broken(*a, **kw):
+        raise ValueError("bad column")
+
+    monkeypatch.setattr("aria.update.eea.sync", broken)
+    with caplog.at_level("ERROR", logger="aria.update"):
+        updater.run_once()
+    st = updater.status()
+    assert st.state == "error"
+    assert st.message == "Errore in Scarico misure EEA: bad column"
+    assert calls["recent"] and calls["history"]  # later weather steps still ran
+    assert any(r.exc_info for r in caplog.records)

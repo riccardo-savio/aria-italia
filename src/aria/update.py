@@ -1,5 +1,6 @@
 """Launch-time update orchestrator: incremental fetch, resumable backfill, status."""
 
+import logging
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass, replace
@@ -13,6 +14,8 @@ import httpx
 from aria import db
 from aria.config import HISTORY_START, POLLUTANTS, WEATHER_START
 from aria.sources import eea, openmeteo, stations
+
+log = logging.getLogger(__name__)
 
 N_STEPS = 6
 STATIONS_MAX_AGE = timedelta(days=30)
@@ -108,6 +111,9 @@ class Updater:
                         self._ran += 1
                 except httpx.HTTPError as exc:
                     self._errors.append(self._network_message(label, exc))
+                except Exception as exc:  # later steps are independent: keep going
+                    log.exception("Update step failed: %s", label)
+                    self._errors.append(f"Errore in {label}: {exc}")
         except KeyboardInterrupt:  # Ctrl-C in ``aria update``: an interrupted run
             self._stop.set()
             raise
