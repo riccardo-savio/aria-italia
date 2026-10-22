@@ -175,7 +175,3 @@ scripts/tests/test_seasonality.py
 var/
 web/node_modules/
 web/dist/
-
-var/
-web/node_modules/
-web/dist/

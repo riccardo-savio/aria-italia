@@ -81,7 +81,11 @@ def _update_then_train(updater: Updater, path: Path) -> None:
         updater.run_once()
         maybe_autotrain(db.shared(path).cursor())
     except Exception as exc:  # noqa: BLE001 - keep the app alive; train can be run manually
-        print(f"Aggiornamento o addestramento automatico fallito: {exc}", file=sys.stderr, flush=True)
+        print(
+            f"Aggiornamento o addestramento automatico fallito: {exc}",
+            file=sys.stderr,
+            flush=True,
+        )
 
 
 def _run(args: argparse.Namespace) -> int:
@@ -97,9 +101,13 @@ def _run(args: argparse.Namespace) -> int:
         uvicorn.Config(app, host="127.0.0.1", port=args.port, log_level="warning")
     )
     if not args.no_update:
-        threading.Thread(target=_update_then_train, args=(updater, path), daemon=True).start()
+        threading.Thread(
+            target=_update_then_train, args=(updater, path), daemon=True
+        ).start()
     if not args.no_browser:
-        threading.Thread(target=_open_when_ready, args=(args.port,), daemon=True).start()
+        threading.Thread(
+            target=_open_when_ready, args=(args.port,), daemon=True
+        ).start()
     try:
         server.run()
     except KeyboardInterrupt:
@@ -161,7 +169,9 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--no-browser", action="store_true")
     run.add_argument("--no-update", action="store_true")
     run.set_defaults(func=_run)
-    sub.add_parser("update", help="aggiorna i dati in primo piano").set_defaults(func=_update)
+    sub.add_parser("update", help="aggiorna i dati in primo piano").set_defaults(
+        func=_update
+    )
     sub.add_parser("train", help="addestra i modelli").set_defaults(func=_train)
     bt = sub.add_parser("backtest", help="backtest su un anno")
     bt.add_argument("--year", type=int, default=None)

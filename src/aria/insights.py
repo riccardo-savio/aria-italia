@@ -210,7 +210,9 @@ def conditions(con, station_id: str, pollutant: str, today: date) -> dict:
     )
     with np.errstate(invalid="ignore"):
         better = nxt <= limit  # NaN -> False
-    measured = ~np.isnan(nxt).all(axis=1)  # events with all next days missing are dropped
+    measured = ~np.isnan(nxt).all(
+        axis=1
+    )  # events with all next days missing are dropped
     ev_dates, nxt, better = ev_dates[measured], nxt[measured], better[measured]
     if len(ev_dates) == 0:
         return insufficient

@@ -56,7 +56,9 @@ def test_subcommands_dispatch(tmp_path, monkeypatch, capsys):
 
     monkeypatch.setattr(cli.uvicorn, "Server", FakeServer)
     monkeypatch.setattr(cli, "Updater", FakeUpdater)
-    monkeypatch.setattr(cli.webbrowser, "open", lambda url: calls.setdefault("url", url))
+    monkeypatch.setattr(
+        cli.webbrowser, "open", lambda url: calls.setdefault("url", url)
+    )
     monkeypatch.setattr(cli, "maybe_autotrain", lambda con: False)
     monkeypatch.setattr(cli, "_open_when_ready", lambda port: None)
     with monkeypatch.context() as m:
@@ -73,8 +75,12 @@ def test_subcommands_dispatch(tmp_path, monkeypatch, capsys):
     assert "v123" in capsys.readouterr().out
 
     seen = {}
-    monkeypatch.setattr(backtest, "run", lambda con, year: seen.setdefault("year", year) or "df")
-    monkeypatch.setattr(backtest, "write_report", lambda df, path: seen.setdefault("path", path))
+    monkeypatch.setattr(
+        backtest, "run", lambda con, year: seen.setdefault("year", year) or "df"
+    )
+    monkeypatch.setattr(
+        backtest, "write_report", lambda df, path: seen.setdefault("path", path)
+    )
     assert cli.main(["backtest", "--year", "2024"]) == 0
     assert seen["year"] == 2024
     assert seen["path"].name == "backtest-2024.md"
