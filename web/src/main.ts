@@ -83,14 +83,19 @@ state.subscribe((s) => {
 const initial = new URLSearchParams(location.search).get("station");
 state.set(initial ? { stationId: initial } : {});
 
-initSearch(document.getElementById("search") as HTMLInputElement, (hit) => {
-  if (hit.kind === "comune") {
-    if (hit.station_ids.length > 0) state.set({ stationId: hit.station_ids[0] });
-    flyTo(hit.lat, hit.lon, 11);
-  } else if (!fitStations(hit.station_ids)) {
-    flyTo(hit.lat, hit.lon, 9);
-  }
-});
+initSearch(
+  document.getElementById("search") as HTMLInputElement,
+  (hit) => {
+    // station_ids come ranked for the current pollutant: the first one is the default
+    if (hit.kind === "comune") {
+      if (hit.station_ids.length > 0) state.set({ stationId: hit.station_ids[0] });
+      flyTo(hit.lat, hit.lon, 11);
+    } else if (!fitStations(hit.station_ids)) {
+      flyTo(hit.lat, hit.lon, 9);
+    }
+  },
+  () => state.get().pollutant,
+);
 
 initStatus(
   statusEl,

@@ -1,4 +1,4 @@
-import { search, type SearchHit } from "./api";
+import { search, type Pollutant, type SearchHit } from "./api";
 
 export type Searcher = { type(q: string): void; cancel(): void };
 
@@ -43,7 +43,11 @@ export function createSearcher(
 }
 
 /** Attach the dropdown to the search input. Keyboard: up/down/Enter/Escape; click outside closes. */
-export function initSearch(input: HTMLInputElement, onPick: (hit: SearchHit) => void): void {
+export function initSearch(
+  input: HTMLInputElement,
+  onPick: (hit: SearchHit) => void,
+  pollutant: () => Pollutant,
+): void {
   const box = document.createElement("ul");
   box.className = "suggestions";
   box.setAttribute("role", "listbox");
@@ -97,7 +101,7 @@ export function initSearch(input: HTMLInputElement, onPick: (hit: SearchHit) => 
     box.hidden = false;
   };
 
-  const searcher = createSearcher(search, show);
+  const searcher = createSearcher((q) => search(q, pollutant()), show);
   input.addEventListener("input", () => {
     hits = [];
     pendingEnter = false;

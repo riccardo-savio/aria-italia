@@ -115,7 +115,9 @@ export const getMap = (pollutant: Pollutant, day: number) =>
   get<MapPoint[]>("/api/map", { pollutant, day });
 export const getStation = (id: string, pollutant: Pollutant) =>
   get<StationCard>(`/api/station/${encodeURIComponent(id)}`, { pollutant });
-export const search = (q: string) => get<SearchHit[]>("/api/search", { q });
+/** Comune/province search; within each hit, stations measuring `pollutant` come first. */
+export const search = (q: string, pollutant: Pollutant) =>
+  get<SearchHit[]>("/api/search", { q, pollutant });
 export const getStatus = () => get<Status>("/api/status");
 export const getCams = (id: string, pollutant: Pollutant) =>
   get<CamsPoint[]>("/api/cams", { station_id: id, pollutant });

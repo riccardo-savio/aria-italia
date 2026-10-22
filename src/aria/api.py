@@ -33,7 +33,41 @@ def _level(value: float | None, pollutant: str) -> str | None:
     return None if value is None else level(value, LIMITS[pollutant].value)
 
 
-def _search(cur: duckdb.DuckDBPyConnection, q: str) -> list[dict]:
+def _ranking(
+    cur: duckdb.DuckDBPyConnection, pollutant: str, today: date
+) -> tuple[set[str], dict[str, float]]:
+    """Stations measuring ``pollutant`` and their D+1 median (latest issue <= today)."""
+    measuring = {
+        sid
+        for (sid,) in cur.execute(
+            "SELECT DISTINCT station_id FROM sampling_points WHERE pollutant = ?",
+            [pollutant],
+        ).fetchall()
+    }
+    tomorrow = dict(
+        cur.execute(
+            """
+            WITH latest AS (
+                SELECT station_id, MAX(issue_date) AS issue FROM forecasts
+                WHERE pollutant = ? AND issue_date <= ? GROUP BY station_id
+            )
+            SELECT f.station_id, f.q50 FROM forecasts f JOIN latest l
+                ON f.station_id = l.station_id AND f.issue_date = l.issue
+            WHERE f.pollutant = ? AND f.target_date = ? AND f.q50 IS NOT NULL
+            """,
+            [pollutant, today, pollutant, today + timedelta(days=1)],
+        ).fetchall()
+    )
+    return measuring, tomorrow
+
+
+def _search(
+    cur: duckdb.DuckDBPyConnection,
+    q: str,
+    pollutant: str | None = None,
+    today: date | None = None,
+) -> list[dict]:
+    """Comune/province hits; with ``pollutant``, stations measuring it come first."""
     key = comune_key(q) or ""
     if not key:
         return []
@@ -41,14 +75,22 @@ def _search(cur: duckdb.DuckDBPyConnection, q: str) -> list[dict]:
         "SELECT station_id, name, comune, comune_key, provincia, lat, lon "
         "FROM stations WHERE active ORDER BY name"
     ).fetchall()
+    measuring, tomorrow = (
+        _ranking(cur, pollutant, today) if pollutant and today else (None, {})
+    )
+
+    def rank(m: tuple) -> tuple[bool, float]:
+        # not measuring last, then highest D+1 median; sorted() keeps name order on ties
+        return m[0] not in measuring, -tomorrow.get(m[0], float("-inf"))
 
     def group(members: list[tuple], kind: str, label: str) -> dict:
+        ordered = members if measuring is None else sorted(members, key=rank)
         return {
             "kind": kind,
             "label": label,
             "lat": sum(m[5] for m in members) / len(members),
             "lon": sum(m[6] for m in members) / len(members),
-            "station_ids": [m[0] for m in members],
+            "station_ids": [m[0] for m in ordered],
         }
 
     comuni: dict[tuple[str, str | None], list[tuple]] = {}
@@ -78,6 +120,8 @@ def _search(cur: duckdb.DuckDBPyConnection, q: str) -> list[dict]:
     ]
     exact_province = len(key) == 2 and bool(prov)
     hits = prov + prefix + substr if exact_province else prefix + substr + prov
+    if measuring is not None:  # groups without a station measuring it go last
+        hits.sort(key=lambda h: not any(s in measuring for s in h["station_ids"]))
     return hits[:SEARCH_LIMIT]
 
 
@@ -201,17 +245,19 @@ def create_app(
         return out
 
     @app.get("/api/search")
-    def search(cur: Cur, q: str = "") -> list[dict]:
-        return _search(cur, q)
+    def search(cur: Cur, q: str = "", pollutant: Pollutant | None = None) -> list[dict]:
+        return _search(cur, q, pollutant, today_fn())
 
     @app.get("/api/station/{station_id}")
     def station_card(cur: Cur, station_id: str, pollutant: Pollutant) -> dict:
         sid, name, comune, prov, lat, lon, area, typ = station_row(cur, station_id)
         t = today_fn()
         siblings = cur.execute(
-            "SELECT station_id, name FROM stations WHERE active AND station_id <> ? "
-            "AND comune IS NOT NULL AND comune = ? ORDER BY name",
-            [sid, comune],
+            "SELECT station_id, name FROM stations s WHERE active AND station_id <> ? "
+            "AND comune IS NOT NULL AND comune = ? AND EXISTS (SELECT 1 FROM "
+            "sampling_points sp WHERE sp.station_id = s.station_id AND sp.pollutant = ?) "
+            "ORDER BY name",
+            [sid, comune, pollutant],
         ).fetchall()
         state = insights.station_state(cur, sid, pollutant, t)
         lim = LIMITS[pollutant]

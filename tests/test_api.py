@@ -280,3 +280,37 @@ def test_station_card_with_old_issue_starts_today(client, con):
         (TODAY + timedelta(days=1)).isoformat(),
     ]
     assert [d["q50"] for d in r["days"]] == [40, 50]
+
+
+def _search(client, q, pollutant=None):
+    params = {"q": q} | ({"pollutant": pollutant} if pollutant else {})
+    return client.get("/api/search", params=params).json()
+
+
+def test_search_prefers_stations_measuring_the_pollutant(client, con):
+    add_station(con, "FC3", "Forlì Aaa", "Forlì", "FC")
+    add_sp(con, "FC3", "NO2")
+    # measuring first, then highest D+1 median (FC1 has one, FC2 none), then the rest
+    assert _search(client, "forli", "PM10")[0]["station_ids"] == ["FC1", "FC2", "FC3"]
+    assert _search(client, "forli")[0]["station_ids"] == ["FC3", "FC2", "FC1"]  # names
+
+    add_sp(con, "RE1", "NO2")
+    labels = [h["label"] for h in _search(client, "reggio", "NO2")]
+    assert labels == ["Reggio nell'Emilia (RE)", "Reggio di Calabria (RC)"]
+    labels = [h["label"] for h in _search(client, "reggio")]
+    assert labels == ["Reggio di Calabria (RC)", "Reggio nell'Emilia (RE)"]
+
+
+def test_search_ranks_by_tomorrows_median(client, con):
+    for off in range(5):
+        add_fc(con, "FC2", "PM10", TODAY, off, 30)  # D+1 30 < FC1's 35
+    assert _search(client, "forli", "PM10")[0]["station_ids"] == ["FC1", "FC2"]
+
+
+def test_siblings_only_measure_the_card_pollutant(client, con):
+    add_station(con, "FC3", "Forlì Aaa", "Forlì", "FC")
+    add_sp(con, "FC3", "NO2")
+    r = client.get("/api/station/FC1", params={"pollutant": "PM10"}).json()
+    assert [s["station_id"] for s in r["station"]["siblings"]] == ["FC2"]
+    r = client.get("/api/station/FC3", params={"pollutant": "NO2"}).json()
+    assert r["station"]["siblings"] == []
