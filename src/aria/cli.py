@@ -9,6 +9,7 @@ import webbrowser
 from datetime import date
 from pathlib import Path
 
+import duckdb
 import httpx
 import uvicorn
 
@@ -24,6 +25,18 @@ NO_DIST_MESSAGE = (
     "Interfaccia non compilata: esegui "
     "'npm --prefix web install && npm --prefix web run build'"
 )
+DB_BUSY_MESSAGE = "Il database è in uso: chiudi prima l'app (aria run) e riprova"
+
+
+class DatabaseBusy(Exception):
+    """The DuckDB file is locked by another process (usually ``aria run``)."""
+
+
+def _open_db(path: Path) -> duckdb.DuckDBPyConnection:
+    try:
+        return db.shared(path)
+    except duckdb.IOException as exc:
+        raise DatabaseBusy(str(exc)) from exc
 
 
 def web_dist() -> Path:
@@ -119,7 +132,7 @@ def _run(args: argparse.Namespace) -> int:
 
 def _update(args: argparse.Namespace) -> int:
     path = config.db_path()
-    con = db.shared(path)
+    con = _open_db(path)
     updater = Updater(path, _client, predict.predict_all)
     done = threading.Event()
 
@@ -147,13 +160,13 @@ def _update(args: argparse.Namespace) -> int:
 
 
 def _train(args: argparse.Namespace) -> int:
-    print(train.train(db.shared(config.db_path()).cursor()))
+    print(train.train(_open_db(config.db_path()).cursor()))
     return 0
 
 
 def _backtest(args: argparse.Namespace) -> int:
     year = args.year if args.year is not None else date.today().year - 1
-    df = backtest.run(db.shared(config.db_path()).cursor(), year)
+    df = backtest.run(_open_db(config.db_path()).cursor(), year)
     out = config.data_dir() / "reports" / f"backtest-{year}.md"
     out.parent.mkdir(parents=True, exist_ok=True)
     backtest.write_report(df, out)
@@ -177,7 +190,11 @@ def main(argv: list[str] | None = None) -> int:
     bt.add_argument("--year", type=int, default=None)
     bt.set_defaults(func=_backtest)
     args = parser.parse_args(argv)
-    return args.func(args)
+    try:
+        return args.func(args)
+    except DatabaseBusy:
+        print(DB_BUSY_MESSAGE, file=sys.stderr)
+        return 2
 
 
 if __name__ == "__main__":

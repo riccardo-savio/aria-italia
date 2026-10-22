@@ -213,3 +213,17 @@ def test_maybe_autotrain_skips_when_model_exists(db, monkeypatch):
 
     monkeypatch.setattr(train, "has_model", lambda con: True)
     assert cli.maybe_autotrain(db) is False
+
+
+@pytest.mark.parametrize("command", ["update", "train", "backtest"])
+def test_database_in_use_exits_2_with_message(command, monkeypatch, capsys):
+    import duckdb
+
+    def locked(path=None):
+        raise duckdb.IOException('IO Error: Could not set lock on file "aria.duckdb"')
+
+    monkeypatch.setattr(cli.db, "shared", locked)
+    assert cli.main([command]) == 2
+    assert capsys.readouterr().err.strip() == (
+        "Il database è in uso: chiudi prima l'app (aria run) e riprova"
+    )

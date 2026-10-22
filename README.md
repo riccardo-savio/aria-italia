@@ -12,6 +12,8 @@ uv run aria run
 
 Altri comandi: `uv run aria update`, `uv run aria train`, `uv run aria backtest --year 2025`.
 
+`aria update`, `aria train` e `aria backtest` non partono mentre l'app (`aria run`) è aperta, perché il database è in uso: chiudi prima l'app.
+
 ## Prima esecuzione
 
 - Il primo `uv run aria update` su un `var/` vuoto richiede circa 1-1,5 ore (stima: la prima prova è stata interrotta più volte per correggere bug). Scarica anagrafica stazioni, storico EEA E1a 2013-2025 ed E2a 2026 per PM10, PM2.5, NO2 e O3, e il meteo. `var/` occupa circa 2,2 GB.

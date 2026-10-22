@@ -52,7 +52,7 @@
 
 ## Review Focus
 
-1. Station with no measurements in the last 7 days, or no trained model yet → map marker grey, card says why ("Nessun dato recente dal <data>" / "Modello non ancora addestrato: esegui `aria train`"), never a fabricated number. Tests in Task 9 and Task 10.
+1. Station with no measurements in the last 7 days, or no trained model yet → map marker grey, card says why ("Nessun dato recente dal <data>" / "Modello non ancora addestrato: chiudi l'app ed esegui `aria train`"), never a fabricated number. Tests in Task 9 and Task 10.
 2. Launch while offline or with EEA/Open-Meteo down → UI loads from DuckDB, status shows `error` with a readable message, no crash. Tests in Task 6.
 3. First backfill interrupted (Ctrl-C, sleep) → next launch resumes without duplicate rows or re-downloading finished files. Tests in Task 6.
 4. Open-Meteo quota exhausted mid-update (HTTP 429 or local budget reached) → stops weather fetching gracefully, keeps what it has, resumes next launch. Tests in Task 5.
@@ -367,7 +367,7 @@ def test_level_thresholds():
 **Interfaces:**
 - Consumes: `getStation`, `getCams`, `AppState`, `levelColor`.
 - Produces: `renderCard(el: HTMLElement, data: StationCard, state: AppState)` with the five cards of spec §5 in this order: "Oggi → domani", "Quando migliora", "Andamento" (wide), "Rispetto allo storico", "Cosa deve succedere per migliorare"; a station selector when `siblings.length > 0`. `chart.ts`: `trendSvg(observed, days, limit, cams?: {date,value}[]): string` — inline SVG, solid grey observed, dashed blue q50, band q10–q90, dashed red limit line labelled `"limite <value>"`, CAMS purple line when given. `format.ts`: `fmtValue(v)` (integer µg/m³), `fmtPercent(p)`, `conditionText(item, pollutant)`, `historySentence(history, monthName)` → `"Peggio del 91% dei giorni di ottobre dal 2015"` (or "Meglio del …" when percentile < 50).
-- Empty states (exact copy): stale → `"Nessun dato recente dal <data>"`; no_model → `"Modello non ancora addestrato: esegui aria train"`; history null → `"Storico insufficiente per il confronto"`; conditions insufficient → `"Pochi casi simili nello storico"`; already_ok → `"Già sotto il limite"`; not_in_horizon → `"Non nei prossimi 4 giorni"`.
+- Empty states (exact copy): stale → `"Nessun dato recente dal <data>"`; no_model → `"Modello non ancora addestrato: chiudi l'app ed esegui aria train"`; history null → `"Storico insufficiente per il confronto"`; conditions insufficient → `"Pochi casi simili nello storico"`; already_ok → `"Già sotto il limite"`; not_in_horizon → `"Non nei prossimi 4 giorni"`.
 
 - [ ] **Step 1: Write failing Vitest:** `historySentence` both directions; `conditionText` for `rain` with and without `forecast_date`; `trendSvg` contains the limit label and no CAMS polyline when `cams` is undefined.
 - [ ] **Step 2:** Run → FAIL. Implement. Run → PASS. Build.

@@ -27,7 +27,7 @@ export function stateMessage(data: StationCard): string | null {
     const last = [...data.observed].reverse().find((o) => o.date)?.date ?? null;
     return last ? `Nessun dato recente dal ${fmtDate(last)}` : "Nessun dato recente";
   }
-  if (data.state === "no_model") return "Modello non ancora addestrato: esegui aria train";
+  if (data.state === "no_model") return "Modello non ancora addestrato: chiudi l'app ed esegui aria train";
   return null;
 }
 
