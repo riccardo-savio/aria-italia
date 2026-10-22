@@ -3,13 +3,17 @@ import "leaflet/dist/leaflet.css";
 import type { MapPoint } from "./api";
 import { escapeHtml } from "./format";
 import { dayLabels, levelColor } from "./levels";
+import { colorFor, ITALY_BOUNDS } from "./heat";
 import * as state from "./state";
+
+const heatCss = (ratio: number) => `rgb(${colorFor(ratio).map(Math.round).join(",")})`;
 
 const TILES =
   "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}";
 
 let map: L.Map;
 let layer: L.LayerGroup;
+let heatLayer: L.ImageOverlay | undefined;
 let onPick: (stationId: string) => void;
 let known = new Map<string, MapPoint>();
 
@@ -18,6 +22,7 @@ export function initMap(el: HTMLElement, onSelect: (stationId: string) => void):
   map = L.map(el, { zoomControl: false }).setView([42.3, 12.3], 6);
   L.control.zoom({ position: "bottomright" }).addTo(map);
   L.tileLayer(TILES, { maxZoom: 16, attribution: "Tiles © Esri" }).addTo(map);
+  map.createPane("heat").style.zIndex = "350"; // above the tiles, under the markers
   layer = L.layerGroup().addTo(map);
 
   const wrap = el.parentElement!;
@@ -49,8 +54,9 @@ function buildDayBar(): HTMLElement {
   labels.forEach((text, i) => {
     const b = document.createElement("button");
     b.textContent = text;
-    b.dataset.day = String(i);
-    b.onclick = () => state.set({ day: i as state.AppState["day"] });
+    const day = i - 1; // the bar starts at "Ieri" (day -1)
+    b.dataset.day = String(day);
+    b.onclick = () => state.set({ day: day as state.AppState["day"] });
     bar.appendChild(b);
   });
   const sync = (s: state.AppState) =>
@@ -65,10 +71,11 @@ function buildDayBar(): HTMLElement {
 function buildLegend(): HTMLElement {
   const el = document.createElement("div");
   el.className = "maplegend";
-  const dot = (c: string) => `<i style="background:${c}"></i>`;
+  const grad = `linear-gradient(90deg,${heatCss(0)},${heatCss(0.6)} 25%,${heatCss(0.85)} 55%,${heatCss(1.05)} 75%,${heatCss(2)})`;
   el.innerHTML =
-    `Previsione${dot(levelColor("ok"))}sotto limite${dot(levelColor("near"))}vicino` +
-    `${dot(levelColor("over"))}sopra${dot(levelColor(null))}nessun dato`;
+    `<div class="legrow">sotto limite<span class="legbar" style="background:${grad}"></span>sopra` +
+    `<i style="background:${levelColor(null)}"></i>nessun dato</div>` +
+    `<div class="legnote">grigio dove la stazione più vicina è oltre 80 km</div>`;
   return el;
 }
 
@@ -84,6 +91,22 @@ export function fitStations(ids: string[]): boolean {
   return true;
 }
 
+/** Show the heat image under the markers (null removes it). */
+export function setHeat(url: string | null): void {
+  heatLayer?.remove();
+  heatLayer = undefined;
+  if (url === null) return;
+  const b = ITALY_BOUNDS;
+  heatLayer = L.imageOverlay(
+    url,
+    [
+      [b.s, b.w],
+      [b.n, b.e],
+    ],
+    { pane: "heat", interactive: false },
+  ).addTo(map);
+}
+
 export function renderMarkers(points: MapPoint[]): void {
   layer.clearLayers();
   known = new Map(points.map((p) => [p.station_id, p]));
@@ -91,11 +114,12 @@ export function renderMarkers(points: MapPoint[]): void {
   for (const p of points) {
     const value = p.value === null ? "n/d" : String(Math.round(p.value));
     L.circleMarker([p.lat, p.lon], {
-      radius: 7,
-      weight: 2,
+      radius: 2.5,
+      weight: 0.5,
       color: "#fff",
+      opacity: 0.6,
       fillColor: levelColor(p.level),
-      fillOpacity: 0.9,
+      fillOpacity: 0.55,
     })
       .bindTooltip(escapeHtml(`${p.name} · ${pollutant} ${value}`))
       .on("click", () => onPick(p.station_id))

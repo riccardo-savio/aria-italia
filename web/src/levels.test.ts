@@ -15,6 +15,7 @@ describe("levelColor", () => {
 describe("dayLabels", () => {
   it("returns Italian labels starting from today", () => {
     expect(dayLabels(new Date("2026-10-21"))).toEqual([
+      "Ieri",
       "Oggi",
       "Gio 22",
       "Ven 23",
@@ -26,6 +27,6 @@ describe("dayLabels", () => {
 
 describe("dayLabels from the server date", () => {
   it("labels from an ISO date, independent of the browser clock", () => {
-    expect(dayLabels("2026-10-31")).toEqual(["Oggi", "Dom 1", "Lun 2", "Mar 3", "Mer 4"]);
+    expect(dayLabels("2026-10-31")).toEqual(["Ieri", "Oggi", "Dom 1", "Lun 2", "Mar 3", "Mer 4"]);
   });
 });

@@ -1,3 +1,5 @@
+import type { Outline } from "./heat";
+
 export type Pollutant = "PM10" | "PM2.5" | "NO2" | "O3";
 export const POLLUTANTS: Pollutant[] = ["PM10", "PM2.5", "NO2", "O3"];
 export type Level = "ok" | "near" | "over";
@@ -110,6 +112,7 @@ async function get<T>(path: string, params: Record<string, string | number> = {}
   return (await res.json()) as T;
 }
 
+export const getOutline = () => get<Outline>("/italy.json");
 export const getLimits = () => get<Limits>("/api/limits");
 export const getMap = (pollutant: Pollutant, day: number) =>
   get<MapPoint[]>("/api/map", { pollutant, day });

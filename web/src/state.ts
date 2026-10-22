@@ -2,7 +2,7 @@ import { POLLUTANTS, type Pollutant } from "./api";
 
 export type AppState = {
   pollutant: Pollutant;
-  day: 0 | 1 | 2 | 3 | 4;
+  day: -1 | 0 | 1 | 2 | 3 | 4;
   stationId: string | null;
   cams: boolean;
 };

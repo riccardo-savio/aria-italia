@@ -1,6 +1,7 @@
-import { getMap, getStation, POLLUTANTS } from "./api";
+import { getLimits, getMap, getOutline, getStation, POLLUTANTS, type Limits } from "./api";
 import { renderCard } from "./card";
-import { fitStations, flyTo, initMap, renderMarkers, setToday } from "./map";
+import { renderHeat, type Outline } from "./heat";
+import { fitStations, flyTo, initMap, renderMarkers, setHeat, setToday } from "./map";
 import { initSearch } from "./search";
 import { initStatus } from "./status";
 import * as state from "./state";
@@ -24,6 +25,26 @@ POLLUTANTS.forEach((p) => {
 
 initMap(document.getElementById("map")!, (stationId) => state.set({ stationId }));
 
+// Heat images by "pollutant|day"; cleared when an update finishes (the data changed).
+const heatCache = new Map<string, string>();
+let outline: Promise<Outline> | undefined;
+let limits: Promise<Limits> | undefined;
+
+async function heatFor(s: state.AppState, points: Awaited<ReturnType<typeof getMap>>): Promise<string> {
+  const key = `${s.pollutant}|${s.day}`;
+  const hit = heatCache.get(key);
+  if (hit) return hit;
+  outline ??= getOutline().catch((e) => ((outline = undefined), Promise.reject(e)));
+  limits ??= getLimits().catch((e) => ((limits = undefined), Promise.reject(e)));
+  const [o, l] = await Promise.all([outline, limits]);
+  const pts = points.flatMap((p) =>
+    p.value === null ? [] : [{ lat: p.lat, lon: p.lon, value: p.value }],
+  );
+  const url = renderHeat(pts, l[s.pollutant].value, o);
+  heatCache.set(key, url);
+  return url;
+}
+
 let seq = 0;
 async function refreshMap(s: state.AppState): Promise<void> {
   const mine = ++seq;
@@ -32,6 +53,12 @@ async function refreshMap(s: state.AppState): Promise<void> {
     if (mine !== seq) return;
     renderMarkers(points);
     mapErr.hidden = true;
+    try {
+      const url = await heatFor(s, points);
+      if (mine === seq) setHeat(url);
+    } catch {
+      if (mine === seq) setHeat(null); // the heat layer is decoration: markers still work
+    }
   } catch (e) {
     if (mine !== seq) return;
     mapErr.textContent = `Errore: ${(e as Error).message}`;
@@ -101,6 +128,7 @@ initStatus(
   statusEl,
   () => {
     const s = state.get();
+    heatCache.clear();
     void refreshMap(s);
     lastCard = { pollutant: s.pollutant, stationId: s.stationId };
     void refreshCard(s);
