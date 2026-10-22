@@ -151,7 +151,23 @@ def test_map_only_stations_measuring_pollutant(client, con):
     assert "B" in no2 and "A" not in no2
 
 
+def test_map_yesterday_is_the_measured_value(client, con):
+    add_meas(con, "FC2", "PM10", TODAY - timedelta(days=1), None)
+    r = client.get("/api/map", params={"pollutant": "PM10", "day": -1}).json()
+    by = {s["station_id"]: s for s in r}
+    assert set(by) == {"FC1", "FC2", "RE1", "RC1", "MI1"}
+    assert by["FC1"]["value"] == 31 and by["FC1"]["level"] == "ok"
+    assert by["FC1"]["state"] == "ok"
+    assert by["MI1"]["value"] == 31
+    assert by["FC2"]["value"] is None and by["FC2"]["level"] is None
+    assert by["RE1"]["value"] is None and by["RE1"]["state"] == "stale"
+
+
 def test_validation(client):
+    assert (
+        client.get("/api/map", params={"pollutant": "PM10", "day": -2}).status_code
+        == 422
+    )
     assert client.get("/api/map", params={"pollutant": "CO"}).status_code == 422
     assert (
         client.get("/api/map", params={"pollutant": "PM10", "day": 5}).status_code

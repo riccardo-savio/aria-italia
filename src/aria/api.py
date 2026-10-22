@@ -187,7 +187,7 @@ def create_app(
 
     @app.get("/api/map")
     def station_map(
-        cur: Cur, pollutant: Pollutant, day: Annotated[int, Query(ge=0, le=4)] = 0
+        cur: Cur, pollutant: Pollutant, day: Annotated[int, Query(ge=-1, le=4)] = 0
     ) -> list[dict]:
         t = today_fn()
         rows = cur.execute(
@@ -204,10 +204,12 @@ def create_app(
                      WHEN NOT EXISTS (SELECT 1 FROM meta WHERE key = 'model_version')
                           THEN 'no_model'
                      ELSE 'ok' END AS state,
-                f.q50
+                f.q50, y.value
             FROM stations s
             LEFT JOIN last_meas lm USING (station_id)
             LEFT JOIN latest l USING (station_id)
+            LEFT JOIN measurements_daily y ON y.station_id = s.station_id
+                AND y.pollutant = ? AND y.date = ?
             LEFT JOIN forecasts f ON f.station_id = s.station_id
                 AND f.pollutant = ? AND f.issue_date = l.issue
                 AND f.target_date = ?
@@ -222,13 +224,19 @@ def create_app(
                 t,
                 t - timedelta(days=RECENT_DAYS),
                 pollutant,
+                t - timedelta(days=1),
+                pollutant,
                 t + timedelta(days=day),
                 pollutant,
             ],
         ).fetchall()
         out = []
-        for sid, name, comune, prov, lat, lon, state, q50 in rows:
-            value = q50 if state == "ok" else None
+        for sid, name, comune, prov, lat, lon, state, q50, measured in rows:
+            if day == -1:  # yesterday: what the station actually measured
+                value = measured
+                state = "ok" if value is not None else state
+            else:
+                value = q50 if state == "ok" else None
             out.append(
                 {
                     "station_id": sid,
