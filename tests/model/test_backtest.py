@@ -117,3 +117,22 @@ def test_report_notes_skipped_pairs(tmp_path):
     text = path.read_text()
     assert "Skipped" in text and "O3 D+2" in text
     assert "3.1" in text and "80%" in text
+
+
+def test_report_warns_about_observed_weather(tmp_path):
+    df = pd.DataFrame(
+        {
+            "pollutant": ["PM10"],
+            "horizon": [1],
+            "model": ["aria"],
+            "mae": [3.0],
+            "coverage_80": [0.8],
+            "n": [10],
+        }
+    )
+    path = tmp_path / "r.md"
+    backtest.write_report(df, path)
+    assert (
+        "Nota: il backtest usa il meteo osservato del giorno previsto, quindi è un "
+        "limite superiore rispetto alle previsioni reali." in path.read_text()
+    )

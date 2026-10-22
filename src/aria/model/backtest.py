@@ -23,6 +23,10 @@ RF_PARAMS = {
     "n_jobs": -1,
 }
 RF_MAX_ROWS = 100_000
+OBSERVED_WEATHER_NOTE = (
+    "Nota: il backtest usa il meteo osservato del giorno previsto, quindi è un "
+    "limite superiore rispetto alle previsioni reali."
+)
 _LAGS = [f"lag{k}" for k in features.LAGS]
 
 
@@ -117,6 +121,8 @@ def write_report(df: pd.DataFrame, path: Path) -> None:
     lines = [f"# Backtest {year}" if year else "# Backtest", ""]
     lines += [
         "persistence = most recent available measurement (lag1, else lag2, ...).",
+        "",
+        OBSERVED_WEATHER_NOTE,
         "",
     ]
     for pollutant in POLLUTANTS:
