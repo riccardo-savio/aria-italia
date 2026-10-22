@@ -1,14 +1,19 @@
+import io
 import threading
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import httpx
+import pandas as pd
 import pytest
+import respx
 
 from aria import db
 from aria.config import HISTORY_START, WEATHER_START
-from aria.sources import openmeteo
+from aria.sources import eea, openmeteo
 from aria.update import Updater
+
+REAL_SYNC = eea.sync
 
 
 @pytest.fixture
@@ -337,7 +342,8 @@ def test_first_e2a_sync_covers_the_current_year(env, monkeypatch):
         datetime.combine(now.date() - timedelta(days=120), datetime.min.time()),
     )
     assert starts["PM10"] == starts["NO2"] == expected
-    assert starts["O3"] == datetime(2026, 10, 7)
+    window = datetime.combine(now.date() - timedelta(days=30), datetime.min.time())
+    assert starts["O3"] == min(window, datetime(2026, 10, 7))
 
 
 def test_unexpected_step_error_does_not_skip_later_steps(env, monkeypatch, caplog):
@@ -388,3 +394,70 @@ def test_offline_with_complete_weather_history_does_not_refresh_last_update(
     assert st.last_update == datetime(2026, 10, 20, 8, 0)
     row = con.execute("SELECT value FROM meta WHERE key='last_update'").fetchone()
     assert row == ("2026-10-20T08:00:00",)
+
+
+def _hourly_parquet(sp: str, first: date, days: int) -> bytes:
+    starts = pd.date_range(pd.Timestamp(first), periods=24 * days, freq="h")
+    df = pd.DataFrame(
+        {
+            "Samplingpoint": sp,
+            "Pollutant": 5,
+            "Start": starts,
+            "End": starts + pd.Timedelta(hours=1),
+            "Value": pd.Series(["30.0"] * len(starts), dtype=object),
+            "Unit": "ug.m-3",
+            "AggType": "hour",
+            "Validity": 1,
+            "Verification": 3,
+        }
+    )
+    buf = io.BytesIO()
+    df.to_parquet(buf)
+    return buf.getvalue()
+
+
+def test_late_station_gets_rows_older_than_the_newest_station(
+    env, monkeypatch, tmp_path
+):
+    """The E2a window is the last 30 days for everyone, not max(date) - 3 over all
+    stations: a station publishing 10 days late must not lose its backlog."""
+    updater, con, _ = env
+    monkeypatch.setenv("ARIA_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setattr("aria.update.eea.sync", REAL_SYNC)
+    sp = "IT/SPO.IT0002A_5_BETA_2000-01-01_00:00:00"
+    today = datetime.now().date()
+    con.execute("INSERT INTO sampling_points VALUES (?, 'LATE', 'PM10')", [sp])
+    con.execute("INSERT INTO meta VALUES ('eea_backfill_done', '1')")
+    con.execute(
+        "INSERT INTO meta VALUES ('stations_refreshed_at', ?)",
+        [datetime.now().isoformat()],
+    )
+    con.execute(
+        "INSERT INTO stations VALUES ('LATE','n',45,9,'c','c','MI','L','u','t',NULL,TRUE)"
+    )
+    con.execute(
+        "INSERT INTO measurements_daily VALUES ('FAST','PM10',?,10,0,FALSE),"
+        "('LATE','PM10',?,10,0,FALSE)",
+        [today - timedelta(days=1), today - timedelta(days=10)],
+    )
+    url = "https://files.example/IT/late.parquet"
+    data = _hourly_parquet(sp, today - timedelta(days=9), 9)
+
+    def listing(request: httpx.Request) -> httpx.Response:
+        body = request.content.replace(b" ", b"")
+        urls = [url] if b'"pollutants":["PM10"]' in body else []
+        return httpx.Response(200, text="\n".join(["ParquetFileUrl", *urls]))
+
+    with respx.mock:
+        respx.post(eea.URLS_ENDPOINT).mock(side_effect=listing)
+        respx.get(url).mock(return_value=httpx.Response(200, content=data))
+        updater.run_once()
+    got = [
+        d
+        for (d,) in con.execute(
+            "SELECT date FROM measurements_daily WHERE station_id = 'LATE' "
+            "AND date > ? ORDER BY date",
+            [today - timedelta(days=10)],
+        ).fetchall()
+    ]
+    assert got == [today - timedelta(days=k) for k in range(9, 0, -1)]

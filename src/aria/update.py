@@ -19,6 +19,7 @@ log = logging.getLogger(__name__)
 
 N_STEPS = 6
 STATIONS_MAX_AGE = timedelta(days=30)
+E2A_WINDOW = timedelta(days=30)  # re-read window for late E2a publications
 WEATHER_LAG_DAYS = 7  # archive data lag: newer days would come back all-NULL
 WEATHER_COVERAGE = 0.9
 QUOTA_MESSAGE = "Quota meteo giornaliera esaurita, riprendo al prossimo avvio"
@@ -242,10 +243,9 @@ class Updater:
                             now.date() - timedelta(days=120), datetime.min.time()
                         ),
                     )
-                else:
-                    start = datetime.combine(
-                        last - timedelta(days=3), datetime.min.time()
-                    )
+                else:  # fixed window: late-publishing stations keep their backlog
+                    first = min(now.date() - E2A_WINDOW, last - timedelta(days=3))
+                    start = datetime.combine(first, datetime.min.time())
                 self._sync(con, client, pollutant, 1, start, now, file_errors)
             if self._meta(con, "eea_backfill_done") != "1":
                 self._eea_backfill(con, client, file_errors)
