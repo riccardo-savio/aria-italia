@@ -316,15 +316,17 @@ class Updater:
 
     def _weather_history(
         self, con: duckdb.DuckDBPyConnection, client: httpx.Client
-    ) -> None:
+    ) -> bool:
+        """Backfill missing years, newest first; False when nothing was fetched."""
         cells = self._cells(con)
         if not cells or self._quota_hit:
             return False
         budget = openmeteo.Budget(con)
         limit = openmeteo.today() - timedelta(days=WEATHER_LAG_DAYS)
+        fetched = False
         for year in range(openmeteo.today().year, WEATHER_START.year - 1, -1):
             if self._stop.is_set():
-                return
+                break
             first = date(year, 1, 1)
             end = min(date(year, 12, 31), limit)
             if end < first:
@@ -344,7 +346,9 @@ class Updater:
                 openmeteo.fetch_history(con, client, budget, missing, first, end)
             except openmeteo.QuotaExceeded:
                 self._quota_hit = True
-                return
+                break
+            fetched = True
+        return fetched
 
     def _predict(self, con: duckdb.DuckDBPyConnection, client: httpx.Client) -> None:
         if self._meta(con, "model_version") is None:

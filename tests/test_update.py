@@ -6,7 +6,7 @@ import httpx
 import pytest
 
 from aria import db
-from aria.config import HISTORY_START
+from aria.config import HISTORY_START, WEATHER_START
 from aria.sources import openmeteo
 from aria.update import Updater
 
@@ -357,3 +357,34 @@ def test_unexpected_step_error_does_not_skip_later_steps(env, monkeypatch, caplo
     assert st.message == "Errore in Scarico misure EEA: bad column"
     assert calls["recent"] and calls["history"]  # later weather steps still ran
     assert any(r.exc_info for r in caplog.records)
+
+
+def test_offline_with_complete_weather_history_does_not_refresh_last_update(
+    env, monkeypatch
+):
+    """A skipped weather-history step (nothing missing) must not count as fresh."""
+    updater, con, calls = env
+    con.execute("INSERT INTO meta VALUES ('last_update', '2026-10-20T08:00:00')")
+    con.execute(
+        "INSERT INTO stations VALUES ('S1','n',45,9,'c','c','MI','L','u','t','45.00_9.00',TRUE)"
+    )
+    con.execute(
+        "INSERT INTO weather_daily SELECT '45.00_9.00', d::DATE, 0,0,0,0,0,0,0, FALSE "
+        "FROM range(?::DATE, ?::DATE, INTERVAL 1 DAY) t(d)",
+        [WEATHER_START, openmeteo.today() + timedelta(days=1)],
+    )
+    updater._status.last_update = datetime(2026, 10, 20, 8, 0)
+
+    def boom(*a, **kw):
+        raise httpx.ConnectError("offline")
+
+    monkeypatch.setattr("aria.update.stations.refresh_stations", boom)
+    monkeypatch.setattr("aria.update.eea.sync", boom)
+    monkeypatch.setattr("aria.update.openmeteo.fetch_recent_and_forecast", boom)
+    updater.run_once()
+    st = updater.status()
+    assert calls["history"] == []  # nothing missing: the step was skipped
+    assert st.state == "error"
+    assert st.last_update == datetime(2026, 10, 20, 8, 0)
+    row = con.execute("SELECT value FROM meta WHERE key='last_update'").fetchone()
+    assert row == ("2026-10-20T08:00:00",)
